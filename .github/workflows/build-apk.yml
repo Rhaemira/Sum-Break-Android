@@ -156,8 +156,19 @@ jobs:
           path: dist-apk/SumBreak-release.apk
           retention-days: 30
 
-      - name: Attach APKs to GitHub Release
+      - name: Publish tagged GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
+          files: dist-apk/*.apk
+          generate_release_notes: true
+
+      - name: Publish rolling Latest APK Release
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: "Sum Break (Latest Build)"
+          body: "Automated Android APK build from the latest commit."
+          make_latest: true
           files: dist-apk/*.apk

@@ -64,7 +64,7 @@ The workflow at `.github/workflows/build-apk.yml` automatically runs on pushes, 
 
 1. Sets up JDK 21, Android SDK `platforms;android-36`, `platforms;android-36.1`, `build-tools;36.0.0`, and Gradle.
 2. Runs `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (verifying all 24 campaign boards, daily/endless puzzle generation, Live Activity progress math, and widget state persistence).
-3. Builds `:app:assembleDebug` and uploads **`SumBreak-debug-apk`** (`SumBreak-debug.apk`) as a workflow artifact.
+3. Builds `:app:assembleDebug`, uploads **`SumBreak-debug-apk`** as a workflow artifact, and attaches `SumBreak-debug.apk` directly to the **`latest`** GitHub Release (or versioned `v*` tag releases).
 
 ### Required Secrets for Firebase Auth & Cloud Sync
 
