@@ -53,6 +53,7 @@ jobs:
       - name: Prepare environment & keystores
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         shell: bash
         run: |
           if [ -f gradlew ]; then
@@ -63,6 +64,19 @@ jobs:
           fi
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ] && [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore not found; generating a temporary debug keystore. Add DEBUG_KEYSTORE_BASE64 secret for Firebase Google Sign-In."
+            keytool -genkeypair -noprompt -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
           if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json

@@ -66,11 +66,12 @@ The workflow at `.github/workflows/build-apk.yml` automatically runs on pushes, 
 2. Runs `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (verifying all 24 campaign boards, daily/endless puzzle generation, Live Activity progress math, and widget state persistence).
 3. Builds `:app:assembleDebug` and uploads **`SumBreak-debug-apk`** (`SumBreak-debug.apk`) as a workflow artifact.
 
-### Required Secret for Firebase Auth & Cloud Sync
+### Required Secrets for Firebase Auth & Cloud Sync
 
-Because `app/google-services.json` is excluded when syncing to public repositories, add a repository secret in **GitHub Settings → Secrets and variables → Actions**:
+Because `app/google-services.json` and `debug.keystore` are excluded when syncing to public repositories, add these repository secrets in **GitHub Settings → Secrets and variables → Actions**:
 
-- `GOOGLE_SERVICES_JSON`: Full JSON contents of `app/google-services.json` (enables Google Sign-In and Firestore in GitHub-built APKs)
+- `GOOGLE_SERVICES_JSON`: Full JSON contents of `app/google-services.json` (enables Firebase Auth & Firestore in GitHub-built APKs)
+- `DEBUG_KEYSTORE_BASE64`: Base64-encoded contents of `debug.keystore.base64` (keeps the SHA-1 signing fingerprint matched to Firebase for Google Sign-In)
 
 ### Optional Release APK Signing
 
