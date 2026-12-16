@@ -6,14 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -82,6 +85,7 @@ import com.example.ui.theme.SumBreakTheme
 import com.example.ui.theme.TextMuted
 import com.example.viewmodel.SumBreakViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -133,10 +137,43 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppNavigation(
-    auth: FirebaseAuth = Firebase.auth,
     pendingLaunchDestination: String? = null,
     onConsumeLaunchDestination: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty()
+    }
+    if (!isFirebaseReady) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(ArcadeAbyss, ArcadeNavy)))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 420.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Firebase Config Required",
+                    style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                    color = ElectricCyan,
+                )
+                Text(
+                    text = "This APK was built without app/google-services.json. Add your GOOGLE_SERVICES_JSON secret in GitHub Actions and re-run the build to enable Google Sign-In and cloud sync.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+            }
+        }
+        return
+    }
+
+    val auth = remember { Firebase.auth }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
     DisposableEffect(auth) {
