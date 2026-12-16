@@ -1,0 +1,6 @@
+{
+  "name": "Sum Break",
+  "description": "Tactical number-merging puzzle game with rich animations, sound effects, and a parallel replicated-worker hint and solution engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

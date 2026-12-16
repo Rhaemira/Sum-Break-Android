@@ -1,0 +1,658 @@
+package com.example.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.SoundEffectsManager
+import com.example.data.DailyCompletion
+import com.example.data.LevelProgress
+import com.example.data.PlayerSettings
+import com.example.data.SettingsRepository
+import com.example.data.SumBreakRepository
+import com.example.data.UserStats
+import com.example.engine.BoardState
+import com.example.engine.CellPos
+import com.example.engine.Difficulty
+import com.example.engine.HintEvaluation
+import com.example.engine.LevelCatalog
+import com.example.engine.LevelDefinition
+import com.example.engine.Move
+import com.example.engine.PuzzleGenerator
+import com.example.engine.ReplicatedWorkerPool
+import com.example.engine.SolveResult
+import com.example.engine.SolverTelemetry
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class SumBreakViewModel(
+    private val repository: SumBreakRepository,
+    private val settingsRepository: SettingsRepository,
+    private val workerPool: ReplicatedWorkerPool,
+    private val soundManager: SoundEffectsManager,
+    private val currentUserId: String,
+    private val currentDisplayName: String?,
+) : ViewModel() {
+
+    val userStats: StateFlow<UiState<UserStats?>> = repository.observeUserStats(currentUserId)
+        .map<UserStats?, UiState<UserStats?>> { UiState.Success(it) }
+        .catch { error ->
+            val fsErr = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsErr == null && error is CancellationException) throw error
+            val root = fsErr ?: error
+            Log.w(TAG, "Error observing user stats", root)
+            emit(UiState.Error(root.message ?: "Unable to load profile stats"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = UiState.Loading,
+        )
+
+    val levelProgressMap: StateFlow<UiState<Map<String, LevelProgress>>> =
+        repository.observeLevelProgress(currentUserId)
+            .map<List<LevelProgress>, UiState<Map<String, LevelProgress>>> { list ->
+                UiState.Success(list.associateBy { it.levelKey })
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                val root = fsErr ?: error
+                Log.w(TAG, "Error observing level progress", root)
+                emit(UiState.Error(root.message ?: "Unable to load level progress"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading,
+            )
+
+    val dailyCompletionsMap: StateFlow<UiState<Map<String, DailyCompletion>>> =
+        repository.observeDailyCompletions(currentUserId)
+            .map<List<DailyCompletion>, UiState<Map<String, DailyCompletion>>> { list ->
+                UiState.Success(list.associateBy { it.dateKey })
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                val root = fsErr ?: error
+                Log.w(TAG, "Error observing daily completions", root)
+                emit(UiState.Error(root.message ?: "Unable to load daily records"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading,
+            )
+
+    val settings: StateFlow<PlayerSettings> = settingsRepository.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = PlayerSettings(),
+        )
+
+    val solverTelemetry: StateFlow<SolverTelemetry> = workerPool.telemetry
+
+    private val _gameState = MutableStateFlow(GameUiState())
+    val gameState: StateFlow<GameUiState> = _gameState.asStateFlow()
+
+    private var timerJob: Job? = null
+    private var solverJob: Job? = null
+    private var autoPlayJob: Job? = null
+    private var feedbackCounter = 0L
+
+    init {
+        viewModelScope.launch {
+            repository.ensureUserProfile(currentUserId, currentDisplayName)
+        }
+        viewModelScope.launch {
+            settings.collect { s ->
+                soundManager.isEnabled = s.soundEnabled
+            }
+        }
+        startTimerLoop()
+    }
+
+    fun startCampaignLevel(levelId: String) {
+        val level = LevelCatalog.byId(levelId) ?: LevelCatalog.levels.first()
+        loadBoard(level, GameMode.CAMPAIGN)
+    }
+
+    fun startDailyChallenge() {
+        val dateKey = SumBreakRepository.todayDateKey()
+        val level = PuzzleGenerator.generateDailyLevel(dateKey)
+        loadBoard(level, GameMode.DAILY)
+    }
+
+    fun startEndlessPuzzle(
+        rows: Int,
+        cols: Int,
+        difficulty: Difficulty,
+        allowWildcard: Boolean,
+    ) {
+        val level = PuzzleGenerator.generateCustomLevel(rows, cols, difficulty, allowWildcard)
+        loadBoard(level, GameMode.ENDLESS)
+    }
+
+    private fun loadBoard(level: LevelDefinition, mode: GameMode) {
+        solverJob?.cancel()
+        autoPlayJob?.cancel()
+        val board = level.toInitialBoard()
+        _gameState.value = GameUiState(
+            mode = mode,
+            level = level,
+            board = board,
+            isDeadEnd = board.isDeadEnd(),
+        )
+        startTimerLoop()
+    }
+
+    private fun startTimerLoop() {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1000L)
+                val current = _gameState.value
+                if (current.victory == null && !current.isDeadEnd && !current.isAutoPlayingSolution) {
+                    _gameState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+                }
+            }
+        }
+    }
+
+    fun onCellTapped(pos: CellPos) {
+        val state = _gameState.value
+        if (state.victory != null || state.isAutoPlayingSolution) return
+        val cellVal = state.board.get(pos)
+        if (cellVal == BoardState.EMPTY) {
+            _gameState.update { it.copy(selectedCell = null, validTargets = emptyList()) }
+            return
+        }
+
+        val currentlySelected = state.selectedCell
+        if (currentlySelected == null) {
+            val targets = state.board.validTargetsFor(pos)
+            soundManager.playTilePickup()
+            _gameState.update {
+                it.copy(selectedCell = pos, validTargets = targets)
+            }
+        } else if (currentlySelected == pos) {
+            _gameState.update { it.copy(selectedCell = null, validTargets = emptyList()) }
+        } else if (state.board.canMerge(currentlySelected, pos)) {
+            performMerge(currentlySelected, pos)
+        } else {
+            val targets = state.board.validTargetsFor(pos)
+            soundManager.playTilePickup()
+            _gameState.update {
+                it.copy(selectedCell = pos, validTargets = targets)
+            }
+        }
+    }
+
+    fun attemptDragMerge(from: CellPos, to: CellPos): Boolean {
+        val state = _gameState.value
+        if (state.victory != null || state.isAutoPlayingSolution) return false
+        return if (state.board.canMerge(from, to)) {
+            performMerge(from, to)
+            true
+        } else {
+            soundManager.playInvalidDrop()
+            _gameState.update { it.copy(selectedCell = null, validTargets = emptyList()) }
+            false
+        }
+    }
+
+    private fun performMerge(from: CellPos, to: CellPos, fromSolutionPlayback: Boolean = false) {
+        val state = _gameState.value
+        if (!state.board.canMerge(from, to)) return
+
+        val fromVal = state.board.get(from)
+        val toVal = state.board.get(to)
+        val resultVal = state.board.mergedResult(fromVal, toVal)
+        val isWildcard = (fromVal == BoardState.WILDCARD_X2 || toVal == BoardState.WILDCARD_X2)
+        val move = Move(from = from, to = to, resultValue = resultVal, wasWildcard = isWildcard)
+
+        val nextBoard = state.board.applyMove(move)
+        val nextCombo = state.combo + 1
+        val pointsEarned = (resultVal * 15 + nextCombo * 20) * (if (isWildcard) 2 else 1)
+        val nextScore = state.score + pointsEarned
+        val nextMoves = state.moves + 1
+        val snapshot = BoardSnapshot(state.board, state.score, state.moves, state.combo)
+
+        feedbackCounter++
+        val feedback = MergeFeedbackEvent(
+            id = feedbackCounter,
+            target = to,
+            resultValue = resultVal,
+            pointsEarned = pointsEarned,
+            combo = nextCombo,
+            isWildcard = isWildcard,
+        )
+
+        val solvedNow = nextBoard.isSolved()
+        val deadEndNow = !solvedNow && nextBoard.isDeadEnd()
+
+        if (solvedNow) {
+            soundManager.playVictoryFanfare()
+        } else {
+            soundManager.playMerge(resultVal, nextCombo, isWildcard)
+            if (deadEndNow) {
+                soundManager.playDeadEnd()
+            }
+        }
+
+        val updatedSolutionIndex = if (fromSolutionPlayback) {
+            state.solutionStepIndex + 1
+        } else {
+            0
+        }
+        val clearedSolutions = if (fromSolutionPlayback) state.solutionMoves else null
+
+        val victorySummary = if (solvedNow) {
+            val clean = !state.usedSolutionPlayback && !fromSolutionPlayback
+            val stars = computeStars(
+                level = state.level,
+                moves = nextMoves,
+                timeSec = state.elapsedSeconds,
+                hintsUsed = state.hintsUsedInRun,
+                solvedCleanly = clean,
+            )
+            val nextId = if (state.mode == GameMode.CAMPAIGN) {
+                LevelCatalog.nextLevelAfter(state.level.id)?.id
+            } else null
+
+            VictorySummary(
+                level = state.level,
+                mode = state.mode,
+                score = nextScore,
+                moves = nextMoves,
+                timeSec = state.elapsedSeconds,
+                stars = stars,
+                solvedCleanly = clean,
+                nextCampaignLevelId = nextId,
+            )
+        } else null
+
+        _gameState.update {
+            it.copy(
+                board = nextBoard,
+                undoStack = it.undoStack + snapshot,
+                moves = nextMoves,
+                score = nextScore,
+                combo = nextCombo,
+                selectedCell = null,
+                validTargets = emptyList(),
+                activeHint = null,
+                hintMessage = null,
+                deadEndRewindSteps = null,
+                solutionMoves = clearedSolutions,
+                solutionStepIndex = updatedSolutionIndex,
+                isAutoPlayingSolution = if (solvedNow) false else it.isAutoPlayingSolution,
+                isDeadEnd = deadEndNow,
+                mergeFeedback = feedback,
+                victory = victorySummary,
+            )
+        }
+
+        if (victorySummary != null) {
+            persistVictory(victorySummary)
+        }
+    }
+
+    private fun computeStars(
+        level: LevelDefinition,
+        moves: Int,
+        timeSec: Int,
+        hintsUsed: Int,
+        solvedCleanly: Boolean,
+    ): Int {
+        if (!solvedCleanly) return 1
+        return when {
+            hintsUsed == 0 && timeSec <= level.parTimeSec && moves <= level.parMoves + 1 -> 3
+            hintsUsed <= 2 -> 2
+            else -> 1
+        }
+    }
+
+    private fun persistVictory(summary: VictorySummary) {
+        viewModelScope.launch {
+            val result = when (summary.mode) {
+                GameMode.CAMPAIGN -> repository.recordCampaignVictory(
+                    userId = currentUserId,
+                    displayName = currentDisplayName,
+                    levelKey = summary.level.id,
+                    stars = summary.stars,
+                    score = summary.score,
+                    moves = summary.moves,
+                    timeSec = summary.timeSec,
+                    solvedWithoutSolution = summary.solvedCleanly,
+                )
+                GameMode.DAILY -> repository.recordDailyVictory(
+                    userId = currentUserId,
+                    displayName = currentDisplayName,
+                    dateKey = SumBreakRepository.todayDateKey(),
+                    stars = summary.stars,
+                    score = summary.score,
+                    moves = summary.moves,
+                    timeSec = summary.timeSec,
+                )
+                GameMode.ENDLESS -> repository.recordArcadeVictory(
+                    userId = currentUserId,
+                    displayName = currentDisplayName,
+                    score = summary.score,
+                    moves = summary.moves,
+                )
+            }
+            if (result.isFailure) {
+                _gameState.update {
+                    it.copy(statusNotice = "Progress saved locally; cloud sync queued.")
+                }
+            }
+        }
+    }
+
+    fun undo() {
+        val state = _gameState.value
+        val last = state.undoStack.lastOrNull() ?: return
+        autoPlayJob?.cancel()
+        soundManager.playUndo()
+        _gameState.update {
+            it.copy(
+                board = last.board,
+                undoStack = it.undoStack.dropLast(1),
+                score = last.score,
+                moves = last.moves,
+                combo = 0,
+                selectedCell = null,
+                validTargets = emptyList(),
+                activeHint = null,
+                hintMessage = null,
+                deadEndRewindSteps = null,
+                solutionMoves = null,
+                solutionStepIndex = 0,
+                isAutoPlayingSolution = false,
+                isDeadEnd = last.board.isDeadEnd(),
+                victory = null,
+            )
+        }
+    }
+
+    fun restartLevel() {
+        loadBoard(_gameState.value.level, _gameState.value.mode)
+    }
+
+    fun rewindToSolvableState() {
+        val state = _gameState.value
+        val steps = state.deadEndRewindSteps ?: return
+        if (steps <= 0 || steps > state.undoStack.size) return
+        val targetIdx = state.undoStack.size - steps
+        val targetSnap = state.undoStack[targetIdx]
+        soundManager.playUndo()
+        _gameState.update {
+            it.copy(
+                board = targetSnap.board,
+                undoStack = it.undoStack.take(targetIdx),
+                score = targetSnap.score,
+                moves = targetSnap.moves,
+                combo = 0,
+                selectedCell = null,
+                validTargets = emptyList(),
+                activeHint = null,
+                hintMessage = "Rewound $steps move(s) to a verified solvable board.",
+                deadEndRewindSteps = null,
+                isDeadEnd = targetSnap.board.isDeadEnd(),
+            )
+        }
+    }
+
+    fun requestHint() {
+        val state = _gameState.value
+        if (state.victory != null || state.isWorkerBusy) return
+        solverJob?.cancel()
+        val workers = settings.value.workerCount
+
+        solverJob = viewModelScope.launch {
+            _gameState.update {
+                it.copy(
+                    isWorkerBusy = true,
+                    workerBusyLabel = "$workers workers scanning...",
+                    hintMessage = null,
+                    deadEndRewindSteps = null,
+                )
+            }
+            val historyBoards = state.undoStack.map { it.board }
+            val evaluation = workerPool.evaluateHint(state.board, historyBoards, workers)
+
+            when (evaluation) {
+                is HintEvaluation.MoveHint -> {
+                    soundManager.playHintPing()
+                    repository.recordHintUsed(currentUserId)
+                    _gameState.update {
+                        it.copy(
+                            isWorkerBusy = false,
+                            activeHint = evaluation.move,
+                            hintsUsedInRun = it.hintsUsedInRun + 1,
+                            hintMessage = "Worker #${(evaluation.telemetry.solvedByWorkerId ?: 0) + 1} found a winning path (${evaluation.remainingMoves} moves left).",
+                        )
+                    }
+                }
+                is HintEvaluation.DeadEndUndoAdvice -> {
+                    soundManager.playDeadEnd()
+                    _gameState.update {
+                        it.copy(
+                            isWorkerBusy = false,
+                            activeHint = null,
+                            deadEndRewindSteps = evaluation.undoStepsNeeded,
+                            hintMessage = "Current board is a dead end. Rewind ${evaluation.undoStepsNeeded} move(s) to restore solvability.",
+                        )
+                    }
+                }
+                is HintEvaluation.NoSolutionFound -> {
+                    _gameState.update {
+                        it.copy(
+                            isWorkerBusy = false,
+                            activeHint = null,
+                            hintMessage = "No path found from this board — tap Restart or Solution.",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestFullSolution() {
+        val state = _gameState.value
+        if (state.victory != null || state.isWorkerBusy) return
+        solverJob?.cancel()
+        autoPlayJob?.cancel()
+        val workers = settings.value.workerCount
+
+        solverJob = viewModelScope.launch {
+            _gameState.update {
+                it.copy(
+                    isWorkerBusy = true,
+                    workerBusyLabel = "$workers workers solving level...",
+                    hintMessage = null,
+                    activeHint = null,
+                    deadEndRewindSteps = null,
+                )
+            }
+
+            var solveFromScratch = false
+            var result = workerPool.solveParallel(state.board, workers, "Full Solution")
+            if (result !is SolveResult.Solved && state.undoStack.isNotEmpty()) {
+                // Current board was dead-ended; solve from initial board and reset cleanly
+                solveFromScratch = true
+                result = workerPool.solveParallel(state.level.toInitialBoard(), workers, "Initial Solution")
+            }
+
+            when (result) {
+                is SolveResult.Solved -> {
+                    soundManager.playHintPing()
+                    val baseBoard = if (solveFromScratch) state.level.toInitialBoard() else state.board
+                    _gameState.update {
+                        it.copy(
+                            isWorkerBusy = false,
+                            board = baseBoard,
+                            undoStack = if (solveFromScratch) emptyList() else it.undoStack,
+                            moves = if (solveFromScratch) 0 else it.moves,
+                            score = if (solveFromScratch) 0 else it.score,
+                            combo = 0,
+                            isDeadEnd = false,
+                            solutionMoves = result.moves,
+                            solutionStepIndex = 0,
+                            usedSolutionPlayback = true,
+                            activeHint = result.moves.firstOrNull(),
+                            hintMessage = "Solved in ${result.telemetry.elapsedMs}ms by Worker #${(result.telemetry.solvedByWorkerId ?: 0) + 1} (${result.moves.size} steps).",
+                        )
+                    }
+                }
+                else -> {
+                    _gameState.update {
+                        it.copy(
+                            isWorkerBusy = false,
+                            hintMessage = "Search budget reached (${result.telemetry.totalStatesExplored} states). Try restarting the board.",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun stepSolutionForward() {
+        val state = _gameState.value
+        val moves = state.solutionMoves ?: return
+        val idx = state.solutionStepIndex
+        if (idx >= moves.size) return
+        val move = moves[idx]
+        performMerge(move.from, move.to, fromSolutionPlayback = true)
+        val nextState = _gameState.value
+        val nextMove = nextState.solutionMoves?.getOrNull(nextState.solutionStepIndex)
+        _gameState.update { it.copy(activeHint = nextMove) }
+    }
+
+    fun stepSolutionBackward() {
+        val state = _gameState.value
+        if (state.solutionStepIndex <= 0 || state.undoStack.isEmpty()) return
+        val last = state.undoStack.last()
+        val prevIdx = state.solutionStepIndex - 1
+        soundManager.playUndo()
+        _gameState.update {
+            it.copy(
+                board = last.board,
+                undoStack = it.undoStack.dropLast(1),
+                moves = last.moves,
+                score = last.score,
+                combo = 0,
+                solutionStepIndex = prevIdx,
+                activeHint = it.solutionMoves?.getOrNull(prevIdx),
+                isDeadEnd = false,
+                victory = null,
+            )
+        }
+    }
+
+    fun toggleSolutionAutoPlay() {
+        val state = _gameState.value
+        if (state.solutionMoves == null) return
+        if (state.isAutoPlayingSolution) {
+            autoPlayJob?.cancel()
+            _gameState.update { it.copy(isAutoPlayingSolution = false) }
+        } else {
+            _gameState.update { it.copy(isAutoPlayingSolution = true) }
+            autoPlayJob?.cancel()
+            autoPlayJob = viewModelScope.launch {
+                while (isActive) {
+                    val cur = _gameState.value
+                    val moves = cur.solutionMoves
+                    if (!cur.isAutoPlayingSolution || moves == null || cur.solutionStepIndex >= moves.size || cur.victory != null) {
+                        _gameState.update { it.copy(isAutoPlayingSolution = false) }
+                        break
+                    }
+                    stepSolutionForward()
+                    delay(if (_gameState.value.solutionFastMode) 320L else 680L)
+                }
+            }
+        }
+    }
+
+    fun toggleSolutionSpeed() {
+        _gameState.update { it.copy(solutionFastMode = !it.solutionFastMode) }
+    }
+
+    fun exitSolutionMode() {
+        autoPlayJob?.cancel()
+        _gameState.update {
+            it.copy(
+                solutionMoves = null,
+                solutionStepIndex = 0,
+                isAutoPlayingSolution = false,
+                activeHint = null,
+                hintMessage = null,
+            )
+        }
+    }
+
+    fun dismissStatusNotice() {
+        _gameState.update { it.copy(statusNotice = null) }
+    }
+
+    fun toggleSound() {
+        viewModelScope.launch {
+            settingsRepository.setSoundEnabled(!settings.value.soundEnabled)
+        }
+    }
+
+    fun toggleHaptics() {
+        viewModelScope.launch {
+            settingsRepository.setHapticsEnabled(!settings.value.hapticsEnabled)
+        }
+    }
+
+    fun toggleValidTargets() {
+        viewModelScope.launch {
+            settingsRepository.setShowValidTargets(!settings.value.showValidTargets)
+        }
+    }
+
+    fun toggleWorkerBadge() {
+        viewModelScope.launch {
+            settingsRepository.setShowWorkerBadge(!settings.value.showWorkerBadge)
+        }
+    }
+
+    fun setWorkerCount(count: Int) {
+        viewModelScope.launch {
+            settingsRepository.setWorkerCount(count)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        timerJob?.cancel()
+        solverJob?.cancel()
+        autoPlayJob?.cancel()
+    }
+
+    private companion object {
+        const val TAG = "SumBreakVM"
+    }
+}

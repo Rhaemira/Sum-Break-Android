@@ -1,0 +1,416 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.audio.SoundEffectsManager
+import com.example.auth.AuthScreen
+import com.example.auth.signOutUser
+import com.example.data.SettingsRepository
+import com.example.data.SumBreakRepository
+import com.example.engine.ReplicatedWorkerPool
+import com.example.ui.screens.EndlessScreen
+import com.example.ui.screens.GameScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HowToPlayScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.theme.ArcadeAbyss
+import com.example.ui.theme.ArcadeNavy
+import com.example.ui.theme.ArcadeSlate
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.SumBreakTheme
+import com.example.ui.theme.TextMuted
+import com.example.viewmodel.SumBreakViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private const val ROUTE_HOME = "home"
+private const val ROUTE_ENDLESS = "endless"
+private const val ROUTE_STATS = "stats"
+private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_GAME = "game"
+private const val ROUTE_HOW_TO_PLAY = "how_to_play"
+
+private data class TopTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+)
+
+private val TOP_TABS = listOf(
+    TopTab(ROUTE_HOME, R.string.nav_home, Icons.Rounded.GridView, Icons.Outlined.GridView),
+    TopTab(ROUTE_ENDLESS, R.string.nav_arcade, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    TopTab(ROUTE_STATS, R.string.nav_stats, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    TopTab(ROUTE_SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            SumBreakTheme {
+                AppNavigation()
+            }
+        }
+    }
+}
+
+@Composable
+fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(
+            onAuthSuccess = { currentUser = auth.currentUser },
+        )
+    } else {
+        key(user.uid) {
+            AuthenticatedAppShell(
+                currentUserId = user.uid,
+                displayName = user.displayName,
+                userEmail = user.email,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedAppShell(
+    currentUserId: String,
+    displayName: String?,
+    userEmail: String?,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val soundManager = remember { SoundEffectsManager() }
+
+    val viewModel: SumBreakViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                SumBreakViewModel(
+                    repository = SumBreakRepository(db),
+                    settingsRepository = SettingsRepository(app.applicationContext),
+                    workerPool = ReplicatedWorkerPool(),
+                    soundManager = soundManager,
+                    currentUserId = currentUserId,
+                    currentDisplayName = displayName,
+                )
+            }
+        },
+    )
+
+    val userStatsState by viewModel.userStats.collectAsStateWithLifecycle()
+    val levelProgressState by viewModel.levelProgressMap.collectAsStateWithLifecycle()
+    val dailyCompletionsState by viewModel.dailyCompletionsMap.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val telemetry by viewModel.solverTelemetry.collectAsStateWithLifecycle()
+    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val showTopChrome = currentRoute in TOP_TABS.map { it.route }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(ArcadeAbyss, ArcadeNavy))),
+    ) {
+        val useNavRail = maxWidth >= 600.dp
+
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (showTopChrome && !useNavRail) {
+                    NavigationBar(
+                        containerColor = ArcadeSlate,
+                        contentColor = ElectricCyan,
+                    ) {
+                        TOP_TABS.forEach { tab ->
+                            val selected = navBackStackEntry?.destination?.hierarchy?.any {
+                                it.route == tab.route
+                            } == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(id = tab.labelRes),
+                                    )
+                                },
+                                label = { Text(stringResource(id = tab.labelRes)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = ElectricCyan,
+                                    selectedTextColor = ElectricCyan,
+                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f),
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (showTopChrome && useNavRail) {
+                    NavigationRail(
+                        containerColor = ArcadeSlate,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.safeDrawing),
+                    ) {
+                        TOP_TABS.forEach { tab ->
+                            val selected = navBackStackEntry?.destination?.hierarchy?.any {
+                                it.route == tab.route
+                            } == true
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(id = tab.labelRes),
+                                    )
+                                },
+                                label = { Text(stringResource(id = tab.labelRes)) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = ElectricCyan,
+                                    selectedTextColor = ElectricCyan,
+                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f),
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = ROUTE_HOME,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        composable(ROUTE_HOME) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                HomeScreen(
+                                    displayName = displayName,
+                                    userStatsState = userStatsState,
+                                    levelProgressState = levelProgressState,
+                                    dailyCompletionsState = dailyCompletionsState,
+                                    onPlayCampaignLevel = { levelId ->
+                                        viewModel.startCampaignLevel(levelId)
+                                        navController.navigate(ROUTE_GAME)
+                                    },
+                                    onPlayDailyChallenge = {
+                                        viewModel.startDailyChallenge()
+                                        navController.navigate(ROUTE_GAME)
+                                    },
+                                    onOpenHowToPlay = { navController.navigate(ROUTE_HOW_TO_PLAY) },
+                                )
+                            }
+                        }
+
+                        composable(ROUTE_ENDLESS) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                EndlessScreen(
+                                    onLaunchEndless = { rows, cols, difficulty, allowWildcard ->
+                                        viewModel.startEndlessPuzzle(rows, cols, difficulty, allowWildcard)
+                                        navController.navigate(ROUTE_GAME)
+                                    },
+                                )
+                            }
+                        }
+
+                        composable(ROUTE_STATS) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                StatsScreen(
+                                    userStatsState = userStatsState,
+                                    levelProgressState = levelProgressState,
+                                    dailyCompletionsState = dailyCompletionsState,
+                                )
+                            }
+                        }
+
+                        composable(ROUTE_SETTINGS) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                SettingsScreen(
+                                    settings = settings,
+                                    userEmail = userEmail,
+                                    onToggleSound = viewModel::toggleSound,
+                                    onToggleHaptics = viewModel::toggleHaptics,
+                                    onToggleValidTargets = viewModel::toggleValidTargets,
+                                    onToggleWorkerBadge = viewModel::toggleWorkerBadge,
+                                    onWorkerCountChanged = viewModel::setWorkerCount,
+                                    onOpenHowToPlay = { navController.navigate(ROUTE_HOW_TO_PLAY) },
+                                    onSignOut = {
+                                        signOutUser(credentialManager, scope)
+                                    },
+                                )
+                            }
+                        }
+
+                        composable(ROUTE_GAME) {
+                            GameScreen(
+                                state = gameState,
+                                settings = settings,
+                                telemetry = telemetry,
+                                soundManager = soundManager,
+                                onBack = { navController.popBackStack() },
+                                onOpenHowToPlay = { navController.navigate(ROUTE_HOW_TO_PLAY) },
+                                onCellTap = viewModel::onCellTapped,
+                                onDragMerge = viewModel::attemptDragMerge,
+                                onUndo = viewModel::undo,
+                                onRestart = viewModel::restartLevel,
+                                onRewindSolvable = viewModel::rewindToSolvableState,
+                                onRequestHint = viewModel::requestHint,
+                                onRequestSolution = viewModel::requestFullSolution,
+                                onStepSolutionForward = viewModel::stepSolutionForward,
+                                onStepSolutionBackward = viewModel::stepSolutionBackward,
+                                onToggleSolutionAutoPlay = viewModel::toggleSolutionAutoPlay,
+                                onToggleSolutionSpeed = viewModel::toggleSolutionSpeed,
+                                onExitSolutionMode = viewModel::exitSolutionMode,
+                                onNextLevel = { nextId -> viewModel.startCampaignLevel(nextId) },
+                                onNewEndlessBoard = {
+                                    viewModel.startEndlessPuzzle(
+                                        gameState.level.rows,
+                                        gameState.level.cols,
+                                        gameState.level.difficulty,
+                                        gameState.level.initialCells.any { it == com.example.engine.BoardState.WILDCARD_X2 },
+                                    )
+                                },
+                                onWorkerCountChanged = viewModel::setWorkerCount,
+                            )
+                        }
+
+                        composable(ROUTE_HOW_TO_PLAY) {
+                            HowToPlayScreen(onBack = { navController.popBackStack() })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.engine.SolverTelemetry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "sumbreak_settings")
+
+data class PlayerSettings(
+    val soundEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val showValidTargets: Boolean = true,
+    val showWorkerBadge: Boolean = true,
+    val workerCount: Int = SolverTelemetry.defaultWorkerCount(),
+)
+
+class SettingsRepository(private val context: Context) {
+    private object Keys {
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val SHOW_VALID_TARGETS = booleanPreferencesKey("show_valid_targets")
+        val SHOW_WORKER_BADGE = booleanPreferencesKey("show_worker_badge")
+        val WORKER_COUNT = intPreferencesKey("worker_count")
+    }
+
+    val settingsFlow: Flow<PlayerSettings> = context.settingsDataStore.data.map { prefs ->
+        PlayerSettings(
+            soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            showValidTargets = prefs[Keys.SHOW_VALID_TARGETS] ?: true,
+            showWorkerBadge = prefs[Keys.SHOW_WORKER_BADGE] ?: true,
+            workerCount = (prefs[Keys.WORKER_COUNT] ?: SolverTelemetry.defaultWorkerCount()).coerceIn(1, 8),
+        )
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SOUND_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setShowValidTargets(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SHOW_VALID_TARGETS] = enabled }
+    }
+
+    suspend fun setShowWorkerBadge(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SHOW_WORKER_BADGE] = enabled }
+    }
+
+    suspend fun setWorkerCount(count: Int) {
+        context.settingsDataStore.edit { it[Keys.WORKER_COUNT] = count.coerceIn(1, 8) }
+    }
+}

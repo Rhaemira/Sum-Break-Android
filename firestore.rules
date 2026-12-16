@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserStats(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 60 &&
+             data.totalScore is int &&
+             data.totalScore >= 0 &&
+             data.totalScore <= 100000000 &&
+             data.levelsCompleted is int &&
+             data.levelsCompleted >= 0 &&
+             data.levelsCompleted <= 1000 &&
+             data.totalMerges is int &&
+             data.totalMerges >= 0 &&
+             data.totalMerges <= 10000000 &&
+             data.hintsUsed is int &&
+             data.hintsUsed >= 0 &&
+             data.hintsUsed <= 100000 &&
+             data.dailyStreak is int &&
+             data.dailyStreak >= 0 &&
+             data.dailyStreak <= 10000 &&
+             (!('lastDailyDate' in data) || (data.lastDailyDate is string && data.lastDailyDate.size() <= 20)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidLevelProgress(data, levelId) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.levelKey is string &&
+             data.levelKey == levelId &&
+             data.levelKey.size() >= 1 &&
+             data.levelKey.size() <= 64 &&
+             data.stars is int &&
+             data.stars >= 1 &&
+             data.stars <= 3 &&
+             data.bestScore is int &&
+             data.bestScore >= 0 &&
+             data.bestScore <= 1000000 &&
+             data.bestMoves is int &&
+             data.bestMoves >= 1 &&
+             data.bestMoves <= 1000 &&
+             data.bestTimeSec is int &&
+             data.bestTimeSec >= 0 &&
+             data.bestTimeSec <= 86400 &&
+             data.solvedWithoutSolution is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidDailyCompletion(data, dateKey) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.dateKey is string &&
+             data.dateKey == dateKey &&
+             data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 1000000 &&
+             data.moves is int &&
+             data.moves >= 1 &&
+             data.moves <= 1000 &&
+             data.timeSec is int &&
+             data.timeSec >= 0 &&
+             data.timeSec <= 86400 &&
+             data.stars is int &&
+             data.stars >= 1 &&
+             data.stars <= 3 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'totalScore', 'levelsCompleted', 'totalMerges', 'hintsUsed', 'dailyStreak', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'totalScore', 'levelsCompleted', 'totalMerges', 'hintsUsed', 'dailyStreak', 'lastDailyDate', 'createdAt', 'updatedAt']) &&
+                       isValidUserStats(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserStats(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'totalScore', 'levelsCompleted', 'totalMerges', 'hintsUsed', 'dailyStreak', 'lastDailyDate', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /levelProgress/{levelId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(levelId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(levelId) &&
+                         incoming().keys().hasAll(['userId', 'levelKey', 'stars', 'bestScore', 'bestMoves', 'bestTimeSec', 'solvedWithoutSolution', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'levelKey', 'stars', 'bestScore', 'bestMoves', 'bestTimeSec', 'solvedWithoutSolution', 'createdAt', 'updatedAt']) &&
+                         isValidLevelProgress(incoming(), levelId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(levelId) &&
+                         isValidLevelProgress(incoming(), levelId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().levelKey == existing().levelKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'bestScore', 'bestMoves', 'bestTimeSec', 'solvedWithoutSolution', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(levelId);
+      }
+
+      match /dailyCompletions/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(dateKey) &&
+                         incoming().keys().hasAll(['userId', 'dateKey', 'score', 'moves', 'timeSec', 'stars', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dateKey', 'score', 'moves', 'timeSec', 'stars', 'createdAt', 'updatedAt']) &&
+                         isValidDailyCompletion(incoming(), dateKey);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(dateKey) &&
+                         isValidDailyCompletion(incoming(), dateKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['score', 'moves', 'timeSec', 'stars', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+      }
+    }
+  }
+}

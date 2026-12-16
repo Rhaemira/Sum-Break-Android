@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserStats": {
+      "title": "UserStats",
+      "description": "Aggregate puzzle career statistics and streak tracking for a player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Cumulative score across all completed levels."
+        },
+        "levelsCompleted": {
+          "type": "integer",
+          "description": "Number of unique campaign levels solved."
+        },
+        "totalMerges": {
+          "type": "integer",
+          "description": "Lifetime tile merges performed."
+        },
+        "hintsUsed": {
+          "type": "integer",
+          "description": "Lifetime worker hints requested."
+        },
+        "dailyStreak": {
+          "type": "integer",
+          "description": "Consecutive daily challenge completion streak."
+        },
+        "lastDailyDate": {
+          "type": "string",
+          "description": "ISO YYYY-MM-DD date of the latest completed daily challenge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "totalScore",
+        "levelsCompleted",
+        "totalMerges",
+        "hintsUsed",
+        "dailyStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LevelProgress": {
+      "title": "LevelProgress",
+      "description": "Player's best completion record for an individual campaign level.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "levelKey": {
+          "type": "string",
+          "description": "Campaign level identifier matching document ID."
+        },
+        "stars": {
+          "type": "integer",
+          "description": "Best star rating achieved (1 to 3)."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score achieved on this level."
+        },
+        "bestMoves": {
+          "type": "integer",
+          "description": "Fewest moves used to clear this level."
+        },
+        "bestTimeSec": {
+          "type": "integer",
+          "description": "Fastest completion time in seconds."
+        },
+        "solvedWithoutSolution": {
+          "type": "boolean",
+          "description": "True if cleared without triggering auto-solution playback."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "levelKey",
+        "stars",
+        "bestScore",
+        "bestMoves",
+        "bestTimeSec",
+        "solvedWithoutSolution",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyCompletion": {
+      "title": "DailyCompletion",
+      "description": "Completion record for a specific YYYY-MM-DD daily challenge.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "ISO YYYY-MM-DD date string matching document ID."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Score achieved on the daily puzzle."
+        },
+        "moves": {
+          "type": "integer",
+          "description": "Moves used to complete the daily puzzle."
+        },
+        "timeSec": {
+          "type": "integer",
+          "description": "Elapsed seconds for the daily puzzle."
+        },
+        "stars": {
+          "type": "integer",
+          "description": "Star rating achieved (1 to 3)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "score",
+        "moves",
+        "timeSec",
+        "stars",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserStats"
+      },
+      "description": "Per-user aggregate statistics and streak document."
+    },
+    "/users/{userId}/levelProgress/{levelId}": {
+      "schema": {
+        "$ref": "#/entities/LevelProgress"
+      },
+      "description": "Per-user campaign level completion records."
+    },
+    "/users/{userId}/dailyCompletions/{dateKey}": {
+      "schema": {
+        "$ref": "#/entities/DailyCompletion"
+      },
+      "description": "Per-user daily challenge completion records."
+    }
+  }
+}
