@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -106,19 +108,35 @@ private val TOP_TABS = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private var pendingLaunchDestination by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingLaunchDestination = intent?.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION)
         setContent {
             SumBreakTheme {
-                AppNavigation()
+                AppNavigation(
+                    pendingLaunchDestination = pendingLaunchDestination,
+                    onConsumeLaunchDestination = { pendingLaunchDestination = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingLaunchDestination = intent.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION)
     }
 }
 
 @Composable
-fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
+fun AppNavigation(
+    auth: FirebaseAuth = Firebase.auth,
+    pendingLaunchDestination: String? = null,
+    onConsumeLaunchDestination: () -> Unit = {},
+) {
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
     DisposableEffect(auth) {
@@ -140,6 +158,8 @@ fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
                 currentUserId = user.uid,
                 displayName = user.displayName,
                 userEmail = user.email,
+                pendingLaunchDestination = pendingLaunchDestination,
+                onConsumeLaunchDestination = onConsumeLaunchDestination,
             )
         }
     }
@@ -150,6 +170,8 @@ private fun AuthenticatedAppShell(
     currentUserId: String,
     displayName: String?,
     userEmail: String?,
+    pendingLaunchDestination: String?,
+    onConsumeLaunchDestination: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,6 +186,7 @@ private fun AuthenticatedAppShell(
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 SumBreakViewModel(
+                    appContext = app.applicationContext,
                     repository = SumBreakRepository(db),
                     settingsRepository = SettingsRepository(app.applicationContext),
                     workerPool = ReplicatedWorkerPool(),
@@ -186,6 +209,41 @@ private fun AuthenticatedAppShell(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showTopChrome = currentRoute in TOP_TABS.map { it.route }
+
+    LaunchedEffect(pendingLaunchDestination) {
+        val dest = pendingLaunchDestination ?: return@LaunchedEffect
+        when (dest) {
+            LaunchContract.DEST_DAILY -> {
+                viewModel.startDailyChallenge()
+                navController.navigate(ROUTE_GAME) { launchSingleTop = true }
+            }
+            LaunchContract.DEST_RESUME -> {
+                if (viewModel.hasActiveBoard()) {
+                    navController.navigate(ROUTE_GAME) { launchSingleTop = true }
+                } else {
+                    navController.navigate(ROUTE_HOME) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+            LaunchContract.DEST_ENDLESS -> {
+                navController.navigate(ROUTE_ENDLESS) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            LaunchContract.DEST_HOME -> {
+                navController.navigate(ROUTE_HOME) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+        onConsumeLaunchDestination()
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -363,6 +421,7 @@ private fun AuthenticatedAppShell(
                                     onToggleHaptics = viewModel::toggleHaptics,
                                     onToggleValidTargets = viewModel::toggleValidTargets,
                                     onToggleWorkerBadge = viewModel::toggleWorkerBadge,
+                                    onSetLiveActivityEnabled = viewModel::setLiveActivityEnabled,
                                     onWorkerCountChanged = viewModel::setWorkerCount,
                                     onOpenHowToPlay = { navController.navigate(ROUTE_HOW_TO_PLAY) },
                                     onSignOut = {
@@ -402,6 +461,9 @@ private fun AuthenticatedAppShell(
                                     )
                                 },
                                 onWorkerCountChanged = viewModel::setWorkerCount,
+                                onPinLiveActivity = viewModel::pinOrUnpinLiveActivity,
+                                isLiveActivityPinned = viewModel::isLiveActivityPinnedForCurrentRun,
+                                onScreenVisibilityChanged = viewModel::setInGameScreen,
                             )
                         }
 

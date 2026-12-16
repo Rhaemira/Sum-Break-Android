@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +22,9 @@ import com.example.engine.PuzzleGenerator
 import com.example.engine.ReplicatedWorkerPool
 import com.example.engine.SolveResult
 import com.example.engine.SolverTelemetry
+import com.example.live.LiveActivityManager
+import com.example.widget.SumBreakWidgetProvider
+import com.example.widget.WidgetStateStore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -37,6 +42,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class SumBreakViewModel(
+    private val appContext: Context,
     private val repository: SumBreakRepository,
     private val settingsRepository: SettingsRepository,
     private val workerPool: ReplicatedWorkerPool,
@@ -118,6 +124,10 @@ class SumBreakViewModel(
     private var solverJob: Job? = null
     private var autoPlayJob: Job? = null
     private var feedbackCounter = 0L
+    private var runCounter = 0L
+    private var currentRunId = "run_0"
+    private var hasLoadedAnyBoard = false
+    private var isInGameScreen = false
 
     init {
         viewModelScope.launch {
@@ -126,9 +136,51 @@ class SumBreakViewModel(
         viewModelScope.launch {
             settings.collect { s ->
                 soundManager.isEnabled = s.soundEnabled
+                if (hasLoadedAnyBoard) {
+                    syncLiveActivityAndWidget()
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                userStats,
+                levelProgressMap,
+                dailyCompletionsMap,
+            ) { statsUi, progressUi, dailyUi ->
+                Triple(statsUi, progressUi, dailyUi)
+            }.collect { (statsUi, progressUi, dailyUi) ->
+                val stats = (statsUi as? UiState.Success)?.data
+                val progressMap = (progressUi as? UiState.Success)?.data
+                val dailyMap = (dailyUi as? UiState.Success)?.data
+                if (stats != null || progressMap != null || dailyMap != null) {
+                    val todayKey = SumBreakRepository.todayDateKey()
+                    val clearedToday = dailyMap?.containsKey(todayKey) == true
+                    val totalStars = progressMap?.values?.sumOf { it.stars.toInt() } ?: 0
+                    val levelsDone = progressMap?.size ?: 0
+                    WidgetStateStore.updateStats(
+                        context = appContext,
+                        dailyClearedDateKey = if (clearedToday) todayKey else null,
+                        dailyStreak = (stats?.dailyStreak ?: 0L).toInt(),
+                        totalStars = totalStars,
+                        levelsCompleted = levelsDone,
+                        totalScore = stats?.totalScore ?: 0L,
+                    )
+                    SumBreakWidgetProvider.updateAllWidgets(appContext)
+                }
             }
         }
         startTimerLoop()
+    }
+
+    fun hasActiveBoard(): Boolean = hasLoadedAnyBoard
+
+    fun setInGameScreen(active: Boolean) {
+        isInGameScreen = active
+        if (active && hasLoadedAnyBoard) {
+            syncLiveActivityAndWidget()
+        } else if (!active && _gameState.value.victory != null) {
+            LiveActivityManager.cancel(appContext)
+        }
     }
 
     fun startCampaignLevel(levelId: String) {
@@ -155,6 +207,10 @@ class SumBreakViewModel(
     private fun loadBoard(level: LevelDefinition, mode: GameMode) {
         solverJob?.cancel()
         autoPlayJob?.cancel()
+        runCounter++
+        currentRunId = "run_${runCounter}_${level.id}"
+        hasLoadedAnyBoard = true
+        LiveActivityManager.clearDismissal(appContext)
         val board = level.toInitialBoard()
         _gameState.value = GameUiState(
             mode = mode,
@@ -163,6 +219,7 @@ class SumBreakViewModel(
             isDeadEnd = board.isDeadEnd(),
         )
         startTimerLoop()
+        syncLiveActivityAndWidget()
     }
 
     private fun startTimerLoop() {
@@ -315,6 +372,7 @@ class SumBreakViewModel(
         if (victorySummary != null) {
             persistVictory(victorySummary)
         }
+        syncLiveActivityAndWidget()
     }
 
     private fun computeStars(
@@ -393,6 +451,7 @@ class SumBreakViewModel(
                 victory = null,
             )
         }
+        syncLiveActivityAndWidget()
     }
 
     fun restartLevel() {
@@ -421,6 +480,7 @@ class SumBreakViewModel(
                 isDeadEnd = targetSnap.board.isDeadEnd(),
             )
         }
+        syncLiveActivityAndWidget()
     }
 
     fun requestHint() {
@@ -438,6 +498,7 @@ class SumBreakViewModel(
                     deadEndRewindSteps = null,
                 )
             }
+            syncLiveActivityAndWidget()
             val historyBoards = state.undoStack.map { it.board }
             val evaluation = workerPool.evaluateHint(state.board, historyBoards, workers)
 
@@ -475,6 +536,7 @@ class SumBreakViewModel(
                     }
                 }
             }
+            syncLiveActivityAndWidget()
         }
     }
 
@@ -534,6 +596,7 @@ class SumBreakViewModel(
                     }
                 }
             }
+            syncLiveActivityAndWidget()
         }
     }
 
@@ -636,6 +699,79 @@ class SumBreakViewModel(
     fun toggleWorkerBadge() {
         viewModelScope.launch {
             settingsRepository.setShowWorkerBadge(!settings.value.showWorkerBadge)
+        }
+    }
+
+    fun toggleLiveActivity() {
+        val next = !settings.value.liveActivityEnabled
+        viewModelScope.launch {
+            settingsRepository.setLiveActivityEnabled(next)
+            if (next) {
+                LiveActivityManager.clearDismissal(appContext)
+                if (hasLoadedAnyBoard) {
+                    syncLiveActivityAndWidget()
+                }
+            } else {
+                LiveActivityManager.cancel(appContext)
+            }
+        }
+    }
+
+    fun setLiveActivityEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setLiveActivityEnabled(enabled)
+            if (enabled) {
+                LiveActivityManager.clearDismissal(appContext)
+                if (hasLoadedAnyBoard) {
+                    syncLiveActivityAndWidget()
+                }
+            } else {
+                LiveActivityManager.cancel(appContext)
+            }
+        }
+    }
+
+    fun pinOrUnpinLiveActivity() {
+        if (!hasLoadedAnyBoard) return
+        val s = settings.value
+        if (!s.liveActivityEnabled) {
+            setLiveActivityEnabled(true)
+            return
+        }
+        if (LiveActivityManager.isRunDismissed(appContext, currentRunId)) {
+            LiveActivityManager.clearDismissal(appContext)
+            syncLiveActivityAndWidget()
+        } else {
+            LiveActivityManager.onUserDismissedLiveActivity(appContext, currentRunId)
+        }
+    }
+
+    fun isLiveActivityPinnedForCurrentRun(): Boolean {
+        return settings.value.liveActivityEnabled &&
+            LiveActivityManager.hasNotificationPermission(appContext) &&
+            !LiveActivityManager.isRunDismissed(appContext, currentRunId)
+    }
+
+    private fun syncLiveActivityAndWidget() {
+        val current = _gameState.value
+        val activeInProgress = hasLoadedAnyBoard && current.victory == null
+        WidgetStateStore.updateActiveBoard(
+            context = appContext,
+            inProgress = activeInProgress,
+            levelTitle = current.level.title,
+            gridLabel = "${current.level.rows}×${current.level.cols}",
+            remainingTiles = current.board.nonEmptyCount,
+        )
+        SumBreakWidgetProvider.updateAllWidgets(appContext)
+
+        if (hasLoadedAnyBoard) {
+            LiveActivityManager.updateForGame(
+                context = appContext,
+                state = current,
+                runId = currentRunId,
+                enabledByUser = settings.value.liveActivityEnabled,
+                workerCount = settings.value.workerCount,
+            )
         }
     }
 

@@ -98,4 +98,28 @@ class SumBreakEngineTest {
         assertFalse(board.canMerge(CellPos(0, 1), CellPos(1, 0))) // diagonal forbidden
         assertEquals(6, board.mergedResult(BoardState.WILDCARD_X2, 3))
     }
+
+    @Test
+    fun liveActivityProgressAndChipFormatAreAccurate() {
+        assertEquals(0, com.example.live.LiveActivityProgressCalculator.computeProgressPercent(9, 9))
+        assertEquals(50, com.example.live.LiveActivityProgressCalculator.computeProgressPercent(9, 5))
+        assertEquals(100, com.example.live.LiveActivityProgressCalculator.computeProgressPercent(9, 1))
+
+        assertEquals(
+            "CLEAR!",
+            com.example.live.LiveActivityProgressCalculator.formatStatusChip(1, false, false, true),
+        )
+        assertEquals(
+            "SOLVING",
+            com.example.live.LiveActivityProgressCalculator.formatStatusChip(5, true, false, false),
+        )
+        assertEquals(
+            "LOCKED",
+            com.example.live.LiveActivityProgressCalculator.formatStatusChip(4, false, true, false),
+        )
+        assertEquals(
+            "7 left",
+            com.example.live.LiveActivityProgressCalculator.formatStatusChip(7, false, false, false),
+        )
+    }
 }

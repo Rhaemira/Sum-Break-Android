@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,12 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -50,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,12 +66,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.live.LiveActivityManager
 import com.example.audio.SoundEffectsManager
 import com.example.data.PlayerSettings
 import com.example.engine.SolverTelemetry
@@ -106,8 +115,28 @@ fun GameScreen(
     onNextLevel: (String) -> Unit,
     onNewEndlessBoard: () -> Unit,
     onWorkerCountChanged: (Int) -> Unit,
+    onPinLiveActivity: () -> Unit,
+    isLiveActivityPinned: () -> Boolean,
+    onScreenVisibilityChanged: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
     var showWorkerSheet by remember { mutableStateOf(false) }
+    var pinnedUiState by remember(state.level.id, state.moves, settings.liveActivityEnabled) {
+        mutableStateOf(isLiveActivityPinned())
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onPinLiveActivity()
+            pinnedUiState = isLiveActivityPinned()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onScreenVisibilityChanged(true)
+        onDispose { onScreenVisibilityChanged(false) }
+    }
 
     Box(
         modifier = Modifier
@@ -197,6 +226,34 @@ fun GameScreen(
                             )
                         }
                     }
+                }
+
+                IconButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !LiveActivityManager.hasNotificationPermission(context)
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onPinLiveActivity()
+                            pinnedUiState = isLiveActivityPinned()
+                        }
+                    },
+                    modifier = Modifier.testTag("live_activity_button"),
+                ) {
+                    Icon(
+                        imageVector = if (pinnedUiState) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Outlined.Notifications
+                        },
+                        contentDescription = if (pinnedUiState) {
+                            "Unpin Live Activity"
+                        } else {
+                            "Pin Live Activity"
+                        },
+                        tint = if (pinnedUiState) EmeraldMint else TextSecondary,
+                    )
                 }
 
                 IconButton(

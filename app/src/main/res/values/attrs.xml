@@ -1,0 +1,4 @@
+<resources>
+    <attr name="widgetBackgroundRadius" format="dimension" />
+    <attr name="widgetInnerRadius" format="dimension" />
+</resources>

@@ -26,4 +26,27 @@
     <string name="dead_end_subtitle">No adjacent merges remain with %1$d tiles left.</string>
     <string name="level_cleared_title">Board Cleared!</string>
     <string name="sign_out">Sign out</string>
+    <string name="live_activity_channel_name">Live Game Activity</string>
+    <string name="live_activity_channel_desc">Shows ongoing puzzle progress, remaining tiles, and elapsed time as a Live Update</string>
+    <string name="live_title_active">Sum Break • %1$s</string>
+    <string name="live_title_cleared">Cleared • %1$s</string>
+    <string name="live_body_active">%1$d tiles left • %2$d moves • %3$d pts</string>
+    <string name="live_body_worker">%1$d Replicated Workers solving (%2$d tiles left)</string>
+    <string name="live_body_locked">Board locked with %1$d tiles left — tap to undo or rewind</string>
+    <string name="live_body_cleared">Cleared in %1$d moves • %2$d pts • %3$d★</string>
+    <string name="live_action_open">Open Board</string>
+    <string name="live_action_unpin">Unpin</string>
+    <string name="widget_description">Track Daily Streak, Campaign Stars, active puzzle progress, and jump straight into Sum Break.</string>
+    <string name="widget_daily_title">Daily 5×5 Challenge</string>
+    <string name="widget_daily_ready">Today\'s puzzle is ready — tap to play!</string>
+    <string name="widget_daily_cleared_summary">Daily cleared ★ • %1$d/%2$d worlds</string>
+    <string name="widget_active_board_title">In Progress • %1$s (%2$s)</string>
+    <string name="widget_active_board_subtitle">%1$d tiles left — tap to resume</string>
+    <string name="widget_streak_format">%1$dd streak</string>
+    <string name="widget_stars_format">%1$d/%2$d ★</string>
+    <string name="widget_action_daily">Play Daily</string>
+    <string name="widget_action_daily_done">Daily ★</string>
+    <string name="widget_action_endless">Endless</string>
+    <string name="widget_action_resume">Resume</string>
+    <string name="widget_refresh_cd">Refresh widget</string>
 </resources>

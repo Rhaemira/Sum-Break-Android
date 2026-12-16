@@ -2,6 +2,10 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.live.LiveActivityManager
+import com.example.widget.WidgetStateStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +20,45 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertTrue("Expected non-blank app_name", appName.isNotBlank())
+    assertEquals("Sum Break", appName)
+  }
+
+  @Test
+  fun `widget state store persists stats and active board`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    WidgetStateStore.updateStats(
+      context = context,
+      dailyClearedDateKey = "2026-12-16",
+      dailyStreak = 4,
+      totalStars = 18,
+      levelsCompleted = 7,
+      totalScore = 4200L,
+    )
+    WidgetStateStore.updateActiveBoard(
+      context = context,
+      inProgress = true,
+      levelTitle = "Chain Reaction",
+      gridLabel = "3×3",
+      remainingTiles = 5,
+    )
+
+    val snapshot = WidgetStateStore.read(context)
+    assertEquals("2026-12-16", snapshot.dailyClearedDateKey)
+    assertEquals(4, snapshot.dailyStreak)
+    assertEquals(18, snapshot.totalStars)
+    assertEquals(7, snapshot.levelsCompleted)
+    assertTrue(snapshot.activeBoardInProgress)
+    assertEquals("Chain Reaction", snapshot.activeLevelTitle)
+    assertEquals(5, snapshot.activeRemainingTiles)
+  }
+
+  @Test
+  fun `live activity respects user dismissal per run`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    LiveActivityManager.clearDismissal(context)
+    assertFalse(LiveActivityManager.isRunDismissed(context, "run_42"))
+    LiveActivityManager.onUserDismissedLiveActivity(context, "run_42")
+    assertTrue(LiveActivityManager.isRunDismissed(context, "run_42"))
+    assertFalse(LiveActivityManager.isRunDismissed(context, "run_43"))
   }
 }

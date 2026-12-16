@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MergeType
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -62,6 +71,7 @@ import com.example.data.LevelProgress
 import com.example.data.PlayerSettings
 import com.example.data.UserStats
 import com.example.engine.LevelCatalog
+import com.example.live.LiveActivityManager
 import com.example.ui.theme.ArcadeAbyss
 import com.example.ui.theme.ArcadeNavy
 import com.example.ui.theme.ArcadeOutline
@@ -288,11 +298,19 @@ fun SettingsScreen(
     onToggleHaptics: () -> Unit,
     onToggleValidTargets: () -> Unit,
     onToggleWorkerBadge: () -> Unit,
+    onSetLiveActivityEnabled: (Boolean) -> Unit,
     onWorkerCountChanged: (Int) -> Unit,
     onOpenHowToPlay: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onSetLiveActivityEnabled(granted)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -327,6 +345,71 @@ fun SettingsScreen(
             checked = settings.showWorkerBadge,
             onToggle = onToggleWorkerBadge,
         )
+        SettingsToggleRow(
+            title = "Live Activities (Live Updates)",
+            subtitle = "Track active puzzle progress, remaining tiles, and elapsed time on your lock screen & status chip",
+            checked = settings.liveActivityEnabled,
+            onToggle = {
+                val target = !settings.liveActivityEnabled
+                if (target &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !LiveActivityManager.hasNotificationPermission(context)
+                ) {
+                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    onSetLiveActivityEnabled(target)
+                }
+            },
+        )
+
+        if (Build.VERSION.SDK_INT >= 36 &&
+            settings.liveActivityEnabled &&
+            !LiveActivityManager.canPostPromotedLiveUpdates(context)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ElectricCyan.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ElectricCyan)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Promote Live Updates", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Allow promoted status-bar chips in Android Settings",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val promotedIntent = Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS").apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            val targetIntent = if (promotedIntent.resolveActivity(context.packageManager) != null) {
+                                promotedIntent
+                            } else {
+                                fallbackIntent
+                            }
+                            context.startActivity(targetIntent)
+                        },
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text("Enable")
+                    }
+                }
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(20.dp),

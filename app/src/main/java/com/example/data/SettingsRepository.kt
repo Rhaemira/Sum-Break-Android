@@ -18,6 +18,7 @@ data class PlayerSettings(
     val hapticsEnabled: Boolean = true,
     val showValidTargets: Boolean = true,
     val showWorkerBadge: Boolean = true,
+    val liveActivityEnabled: Boolean = true,
     val workerCount: Int = SolverTelemetry.defaultWorkerCount(),
 )
 
@@ -27,6 +28,7 @@ class SettingsRepository(private val context: Context) {
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val SHOW_VALID_TARGETS = booleanPreferencesKey("show_valid_targets")
         val SHOW_WORKER_BADGE = booleanPreferencesKey("show_worker_badge")
+        val LIVE_ACTIVITY_ENABLED = booleanPreferencesKey("live_activity_enabled")
         val WORKER_COUNT = intPreferencesKey("worker_count")
     }
 
@@ -36,6 +38,7 @@ class SettingsRepository(private val context: Context) {
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             showValidTargets = prefs[Keys.SHOW_VALID_TARGETS] ?: true,
             showWorkerBadge = prefs[Keys.SHOW_WORKER_BADGE] ?: true,
+            liveActivityEnabled = prefs[Keys.LIVE_ACTIVITY_ENABLED] ?: true,
             workerCount = (prefs[Keys.WORKER_COUNT] ?: SolverTelemetry.defaultWorkerCount()).coerceIn(1, 8),
         )
     }
@@ -54,6 +57,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShowWorkerBadge(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.SHOW_WORKER_BADGE] = enabled }
+    }
+
+    suspend fun setLiveActivityEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.LIVE_ACTIVITY_ENABLED] = enabled }
     }
 
     suspend fun setWorkerCount(count: Int) {
