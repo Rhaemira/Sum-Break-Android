@@ -123,18 +123,27 @@ Automated rules verification is located in `firestore.test.js` and validates una
 
 The workflow in `.github/workflows/build-apk.yml` runs on every branch push, pull request, `v*` tag push, and manual `workflow_dispatch`:
 
-1. Compiles Kotlin sources (`:app:compileDebugKotlin`).
-2. Executes unit and Robolectric tests (`:app:testDebugUnitTest`).
-3. Builds `SumBreak-debug.apk` (`:app:assembleDebug`), uploads it as the `SumBreak-debug-apk` workflow artifact, and attaches it to the rolling **`latest`** GitHub Release (or versioned `v*` tag releases).
+1. Extracts `versionName` and `versionCode` from `app/build.gradle.kts`.
+2. Compiles Kotlin sources (`:app:compileDebugKotlin`) and runs unit + Robolectric tests (`:app:testDebugUnitTest`).
+3. Builds `SumBreak-v<version>-debug.apk` (`:app:assembleDebug`) and, when release signing secrets are configured, `SumBreak-v<version>-release.apk` (`:app:assembleRelease`).
+4. Uploads workflow artifacts and publishes a versioned GitHub Release (`v<version>`) marked as **Latest**.
 
 ### GitHub Actions Repository Secrets
 
-Configure these under **Settings → Secrets and variables → Actions** for CI-built APKs to support Google Sign-In and Cloud Firestore:
+Configure these under **Settings → Secrets and variables → Actions** for CI-built APKs:
 
 | Secret | Required | Purpose |
 | :--- | :---: | :--- |
 | `GOOGLE_SERVICES_JSON` | For Auth & Sync | Contents of `app/google-services.json` injected at build time |
-| `DEBUG_KEYSTORE_BASE64` | For Google Sign-In | Base64-encoded `debug.keystore` matching your Firebase SHA-1 fingerprint |
-| `KEYSTORE_BASE64` | Release only | Base64-encoded upload `.jks` keystore (`keyAlias = "upload"`) |
-| `STORE_PASSWORD` | Release only | Release keystore password |
-| `KEY_PASSWORD` | Release only | Release key password |
+| `DEBUG_KEYSTORE_BASE64` | Optional (Debug) | Base64-encoded `debug.keystore` matching your Firebase SHA-1 fingerprint |
+| `KEYSTORE_BASE64` | For Release APK | Base64-encoded upload `.jks` keystore (`keyAlias = "upload"`) |
+| `STORE_PASSWORD` | For Release APK | Release keystore password |
+| `KEY_PASSWORD` | For Release APK | Release key password |
+
+To sign release builds with your own developer certificate, generate a personal keystore locally (`keyAlias` must be `upload`), add its SHA-1 fingerprint to Firebase Console if using Google Sign-In on release builds, and store the base64 output in `KEYSTORE_BASE64`:
+
+```bash
+keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
+  -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Amirali Yazdani,O=Sum Break,C=US"
+base64 -w 0 my-upload-key.jks
+```

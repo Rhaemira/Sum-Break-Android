@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.DailyCompletion
 import com.example.data.LevelProgress
@@ -716,7 +717,14 @@ fun SettingsScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Sum Break v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textMuted,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(vertical = 8.dp),
+        )
     }
 
     if (showResetConfirm) {

@@ -12,11 +12,11 @@ on:
       build_variant:
         description: 'APK variant to build'
         required: true
-        default: 'debug'
+        default: 'both'
         type: choice
         options:
-          - debug
           - both
+          - debug
 
 permissions:
   contents: write
@@ -29,6 +29,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Extract app version
+        id: app_version
+        shell: bash
+        run: |
+          VERSION_NAME=$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "Failed to parse versionName/versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Detected Sum Break v${VERSION_NAME} (Build ${VERSION_CODE})"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -116,21 +130,21 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist-apk/SumBreak-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-apk/SumBreak-v${{ steps.app_version.outputs.version_name }}-debug.apk"
           ls -lh dist-apk/
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SumBreak-debug-apk
-          path: dist-apk/SumBreak-debug.apk
+          name: SumBreak-v${{ steps.app_version.outputs.version_name }}-debug-apk
+          path: dist-apk/SumBreak-v${{ steps.app_version.outputs.version_name }}-debug.apk
           retention-days: 30
 
       - name: Build Release APK (when signing secrets are configured)
         id: release_apk
         if: >-
-          (github.event_name == 'workflow_dispatch' && inputs.build_variant == 'both') ||
-          startsWith(github.ref, 'refs/tags/v')
+          github.event_name != 'pull_request' &&
+          (github.event_name != 'workflow_dispatch' || inputs.build_variant == 'both')
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -142,33 +156,37 @@ jobs:
             echo "built_release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
           export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
           ./gradlew :app:assembleRelease --max-workers=2 --console=plain "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
-          cp app/build/outputs/apk/release/app-release.apk dist-apk/SumBreak-release.apk
+          cp app/build/outputs/apk/release/app-release.apk "dist-apk/SumBreak-v${{ steps.app_version.outputs.version_name }}-release.apk"
           echo "built_release=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK artifact
         if: steps.release_apk.outputs.built_release == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: SumBreak-release-apk
-          path: dist-apk/SumBreak-release.apk
+          name: SumBreak-v${{ steps.app_version.outputs.version_name }}-release-apk
+          path: dist-apk/SumBreak-v${{ steps.app_version.outputs.version_name }}-release.apk
           retention-days: 30
 
       - name: Publish tagged GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: dist-apk/*.apk
+          name: "Sum Break ${{ github.ref_name }} (Build ${{ steps.app_version.outputs.version_code }})"
+          make_latest: true
           generate_release_notes: true
+          files: dist-apk/*.apk
 
-      - name: Publish rolling Latest APK Release
+      - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: latest
-          name: "Sum Break (Latest Build)"
-          body: "Automated Android APK build from the latest commit."
+          tag_name: v${{ steps.app_version.outputs.version_name }}
+          target_commitish: ${{ github.sha }}
+          name: "Sum Break v${{ steps.app_version.outputs.version_name }} (Build ${{ steps.app_version.outputs.version_code }})"
+          body: "Automated Android APK build for Sum Break v${{ steps.app_version.outputs.version_name }} (versionCode ${{ steps.app_version.outputs.version_code }})."
           make_latest: true
+          generate_release_notes: true
           files: dist-apk/*.apk
