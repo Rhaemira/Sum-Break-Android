@@ -72,7 +72,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,8 +95,10 @@ import com.example.engine.LevelCatalog
 import com.example.live.LiveActivityManager
 import com.example.ui.theme.AppThemeOption
 import com.example.ui.theme.LocalSumBreakPalette
+import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.paletteForTheme
 import com.example.viewmodel.UiState
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
@@ -323,6 +333,7 @@ fun SettingsScreen(
     accountStatusMessage: String?,
     onDismissAccountStatus: () -> Unit,
     onSelectTheme: (AppThemeOption) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleValidTargets: () -> Unit,
@@ -337,6 +348,13 @@ fun SettingsScreen(
 ) {
     val palette = LocalSumBreakPalette.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val systemDark = isSystemInDarkTheme()
+    val previewDark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -388,8 +406,8 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance & Theme Picker
-        SectionHeader("Appearance & Theme")
+        // Appearance Mode (System / Light / Dark) & 8 Color Themes
+        SectionHeader("Appearance & Themes")
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = palette.surface,
@@ -399,14 +417,92 @@ fun SettingsScreen(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (palette.isLight) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("Brightness Mode", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    }
+                    Text(
+                        text = if (previewDark) "Dark" else "Light",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textMuted,
+                    )
+                }
+
+                // Segmented 3-way pill selector: System / Light / Dark
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surfaceSubtle,
+                    border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val selected = settings.themeMode == mode
+                            val icon = when (mode) {
+                                ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            }
+                            Surface(
+                                onClick = { onSelectThemeMode(mode) },
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (selected) palette.accent else Color.Transparent,
+                                contentColor = if (selected) palette.onAccent else palette.textSecondary,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("theme_mode_${mode.id}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (selected) palette.onAccent else palette.textSecondary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) palette.onAccent else palette.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    Text("Studio Theme", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    Text("Color Theme", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 }
 
                 AppThemeOption.entries.chunked(2).forEach { pair ->
@@ -416,7 +512,9 @@ fun SettingsScreen(
                     ) {
                         pair.forEach { option ->
                             val selected = settings.themeOption == option
-                            val preview = remember(option) { paletteForTheme(option) }
+                            val preview = remember(option, previewDark) {
+                                paletteForTheme(option, darkTheme = previewDark)
+                            }
                             Surface(
                                 onClick = { onSelectTheme(option) },
                                 shape = RoundedCornerShape(16.dp),
@@ -431,7 +529,7 @@ fun SettingsScreen(
                                     .testTag("theme_option_${option.id}"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -440,7 +538,7 @@ fun SettingsScreen(
                                             .size(28.dp)
                                             .clip(CircleShape)
                                             .background(Brush.linearGradient(listOf(preview.bgTop, preview.accent)))
-                                            .border(1.dp, palette.outline, CircleShape),
+                                            .border(1.5.dp, preview.secondary, CircleShape),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -563,7 +661,7 @@ fun SettingsScreen(
             }
         }
 
-        // Replicated Workers Count (Clean Segmented Pills)
+        // Replicated Workers Count (Tactile Slider)
         SectionHeader("Solver Engine")
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -574,7 +672,7 @@ fun SettingsScreen(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -588,45 +686,59 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.Memory, contentDescription = null, tint = palette.accent)
                         Text("Replicated Workers Pool", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     }
-                    Text(
-                        text = "${settings.workerCount} workers",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.accent.copy(alpha = 0.14f),
+                        contentColor = palette.accent,
+                    ) {
+                        Text(
+                            text = "${settings.workerCount} workers",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 Text(
                     text = "Explicit parallel coroutine workers competing on the shared search queue for hints and full solutions.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary,
                 )
+                Slider(
+                    value = settings.workerCount.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = raw.roundToInt().coerceIn(1, 8)
+                        if (snapped != settings.workerCount) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onWorkerCountChanged(snapped)
+                        }
+                    },
+                    valueRange = 1f..8f,
+                    steps = 6,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.accent,
+                        activeTrackColor = palette.accent,
+                        inactiveTrackColor = palette.surfaceSubtle,
+                        activeTickColor = palette.onAccent.copy(alpha = 0.65f),
+                        inactiveTickColor = palette.outline,
+                    ),
+                    modifier = Modifier.testTag("worker_count_slider"),
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     (1..8).forEach { count ->
-                        val selected = settings.workerCount == count
-                        Surface(
-                            onClick = { onWorkerCountChanged(count) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) palette.accent else palette.surfaceSubtle,
-                            contentColor = if (selected) palette.onAccent else palette.textPrimary,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) palette.accent else palette.outline.copy(alpha = 0.6f),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = count.toString(),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) palette.onAccent else palette.textPrimary,
-                                )
-                            }
-                        }
+                        val active = settings.workerCount == count
+                        Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) palette.accent else palette.textMuted,
+                        )
                     }
                 }
             }

@@ -3,6 +3,9 @@ package com.example.ui.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -12,13 +15,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 val LocalSumBreakPalette = staticCompositionLocalOf {
-    paletteForTheme(AppThemeOption.OBSIDIAN)
+    paletteForTheme(AppThemeOption.OBSIDIAN, darkTheme = true)
 }
 
 val SumBreakShapes = Shapes(
@@ -93,9 +97,43 @@ private tailrec fun Context.findWindowActivity(): Activity? = when (this) {
 @Composable
 fun SumBreakTheme(
     themeOption: AppThemeOption = AppThemeOption.OBSIDIAN,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit,
 ) {
-    val palette = paletteForTheme(themeOption)
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val raw = paletteForTheme(themeOption, darkTheme = useDark)
+    val spec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 240)
+
+    val bgTop by animateColorAsState(raw.bgTop, spec, label = "bgTop")
+    val bgBottom by animateColorAsState(raw.bgBottom, spec, label = "bgBottom")
+    val surface by animateColorAsState(raw.surface, spec, label = "surface")
+    val surfaceElevated by animateColorAsState(raw.surfaceElevated, spec, label = "surfaceElevated")
+    val surfaceSubtle by animateColorAsState(raw.surfaceSubtle, spec, label = "surfaceSubtle")
+    val navBar by animateColorAsState(raw.navBar, spec, label = "navBar")
+    val outline by animateColorAsState(raw.outline, spec, label = "outline")
+    val textPrimary by animateColorAsState(raw.textPrimary, spec, label = "textPrimary")
+    val textSecondary by animateColorAsState(raw.textSecondary, spec, label = "textSecondary")
+    val accent by animateColorAsState(raw.accent, spec, label = "accent")
+    val onAccent by animateColorAsState(raw.onAccent, spec, label = "onAccent")
+
+    val palette = raw.copy(
+        bgTop = bgTop,
+        bgBottom = bgBottom,
+        surface = surface,
+        surfaceElevated = surfaceElevated,
+        surfaceSubtle = surfaceSubtle,
+        navBar = navBar,
+        outline = outline,
+        textPrimary = textPrimary,
+        textSecondary = textSecondary,
+        accent = accent,
+        onAccent = onAccent,
+    )
     val colorScheme = colorSchemeFor(palette)
     val view = LocalView.current
 

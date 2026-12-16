@@ -121,7 +121,10 @@ class MainActivity : ComponentActivity() {
             val liveSettings by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
                 initialValue = PlayerSettings()
             )
-            SumBreakTheme(themeOption = liveSettings.themeOption) {
+            SumBreakTheme(
+                themeOption = liveSettings.themeOption,
+                themeMode = liveSettings.themeMode,
+            ) {
                 AppNavigation(
                     pendingLaunchDestination = pendingLaunchDestination,
                     onConsumeLaunchDestination = { pendingLaunchDestination = null },
@@ -465,6 +468,7 @@ private fun AuthenticatedAppShell(
                                     accountStatusMessage = accountStatusMessage,
                                     onDismissAccountStatus = viewModel::dismissAccountStatusMessage,
                                     onSelectTheme = viewModel::setThemeOption,
+                                    onSelectThemeMode = viewModel::setThemeMode,
                                     onToggleSound = viewModel::toggleSound,
                                     onToggleHaptics = viewModel::toggleHaptics,
                                     onToggleValidTargets = viewModel::toggleValidTargets,

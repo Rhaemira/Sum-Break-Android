@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.engine.SolverTelemetry
 import com.example.ui.theme.AppThemeOption
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -23,6 +24,7 @@ data class PlayerSettings(
     val liveActivityEnabled: Boolean = true,
     val workerCount: Int = SolverTelemetry.defaultWorkerCount(),
     val themeOption: AppThemeOption = AppThemeOption.OBSIDIAN,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -34,9 +36,12 @@ class SettingsRepository(private val context: Context) {
         val LIVE_ACTIVITY_ENABLED = booleanPreferencesKey("live_activity_enabled")
         val WORKER_COUNT = intPreferencesKey("worker_count")
         val APP_THEME = stringPreferencesKey("app_theme")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.settingsDataStore.data.map { prefs ->
+        val rawTheme = prefs[Keys.APP_THEME]
+        val defaultMode = if (rawTheme == "frost") ThemeMode.LIGHT else ThemeMode.SYSTEM
         PlayerSettings(
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
@@ -44,7 +49,8 @@ class SettingsRepository(private val context: Context) {
             showWorkerBadge = prefs[Keys.SHOW_WORKER_BADGE] ?: true,
             liveActivityEnabled = prefs[Keys.LIVE_ACTIVITY_ENABLED] ?: true,
             workerCount = (prefs[Keys.WORKER_COUNT] ?: SolverTelemetry.defaultWorkerCount()).coerceIn(1, 8),
-            themeOption = AppThemeOption.fromId(prefs[Keys.APP_THEME]),
+            themeOption = AppThemeOption.fromId(rawTheme),
+            themeMode = prefs[Keys.THEME_MODE]?.let { ThemeMode.fromId(it) } ?: defaultMode,
         )
     }
 
@@ -74,5 +80,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setThemeOption(option: AppThemeOption) {
         context.settingsDataStore.edit { it[Keys.APP_THEME] = option.id }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.settingsDataStore.edit { it[Keys.THEME_MODE] = mode.id }
     }
 }

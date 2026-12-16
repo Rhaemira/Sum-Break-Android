@@ -369,6 +369,21 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.secondary,
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(palette.surfaceSubtle),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction = (worldCleared / 6f).coerceIn(0f, 1f))
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(if (worldCleared == 6) palette.success else palette.accent),
+                                    )
+                                }
                             }
                         }
                     }

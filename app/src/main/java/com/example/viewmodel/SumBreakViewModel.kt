@@ -27,6 +27,7 @@ import com.example.engine.SolveResult
 import com.example.engine.SolverTelemetry
 import com.example.live.LiveActivityManager
 import com.example.ui.theme.AppThemeOption
+import com.example.ui.theme.ThemeMode
 import com.example.widget.SumBreakWidgetProvider
 import com.example.widget.WidgetStateStore
 import com.google.firebase.Firebase
@@ -849,6 +850,12 @@ class SumBreakViewModel(
     fun setThemeOption(option: AppThemeOption) {
         viewModelScope.launch {
             settingsRepository.setThemeOption(option)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
         }
     }
 

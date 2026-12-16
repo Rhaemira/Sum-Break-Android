@@ -84,11 +84,15 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `all theme options resolve distinct contrast-safe palettes`() {
+  fun `all theme options resolve distinct contrast-safe light and dark palettes`() {
     val themes = com.example.ui.theme.AppThemeOption.entries
-    assertEquals(4, themes.size)
-    assertEquals(com.example.ui.theme.AppThemeOption.FROST, com.example.ui.theme.AppThemeOption.fromId("frost"))
-    assertTrue(com.example.ui.theme.paletteForTheme(com.example.ui.theme.AppThemeOption.FROST).isLight)
-    assertFalse(com.example.ui.theme.paletteForTheme(com.example.ui.theme.AppThemeOption.OBSIDIAN).isLight)
+    assertEquals(8, themes.size)
+    assertEquals(3, com.example.ui.theme.ThemeMode.entries.size)
+    themes.forEach { option ->
+      val light = com.example.ui.theme.paletteForTheme(option, darkTheme = false)
+      val dark = com.example.ui.theme.paletteForTheme(option, darkTheme = true)
+      assertTrue("${option.id} light palette should set isLight=true", light.isLight)
+      assertFalse("${option.id} dark palette should set isLight=false", dark.isLight)
+    }
   }
 }

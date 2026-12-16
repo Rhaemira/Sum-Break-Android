@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -13,6 +14,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +79,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -278,8 +284,7 @@ fun GameScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HudMetric(
@@ -287,24 +292,31 @@ fun GameScreen(
                         value = state.board.nonEmptyCount.toString(),
                         accent = if (state.board.nonEmptyCount <= 3) palette.success else palette.accent,
                         labelColor = palette.textMuted,
+                        modifier = Modifier.weight(1f),
                     )
+                    HudDivider(palette.outline.copy(alpha = 0.45f))
                     HudMetric(
                         label = stringResource(id = R.string.label_moves),
                         value = "${state.moves}/${state.level.parMoves}",
                         accent = palette.textPrimary,
                         labelColor = palette.textMuted,
+                        modifier = Modifier.weight(1f),
                     )
+                    HudDivider(palette.outline.copy(alpha = 0.45f))
                     HudMetric(
                         label = stringResource(id = R.string.label_score),
                         value = state.score.toString(),
                         accent = palette.secondary,
                         labelColor = palette.textMuted,
+                        modifier = Modifier.weight(1f),
                     )
+                    HudDivider(palette.outline.copy(alpha = 0.45f))
                     HudMetric(
                         label = stringResource(id = R.string.label_time),
                         value = formatDuration(state.elapsedSeconds),
                         accent = palette.textPrimary,
                         labelColor = palette.textMuted,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -800,11 +812,20 @@ fun GameScreen(
         ) {
             val summary = state.victory
             if (summary != null) {
-                val starScale by animateFloatAsState(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "victory_star",
-                )
+                val starScales = remember(summary) { List(3) { Animatable(0f) } }
+                LaunchedEffect(summary) {
+                    starScales.forEach { it.snapTo(0f) }
+                    for (i in 0..2) {
+                        delay(if (i == 0) 90L else 110L)
+                        starScales[i].animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        )
+                    }
+                }
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
@@ -834,19 +855,21 @@ fun GameScreen(
                                 color = palette.textSecondary,
                             )
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = starScale
-                                    scaleY = starScale
-                                },
-                            ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (starIdx in 1..3) {
+                                    val s = starScales[starIdx - 1].value.coerceAtLeast(0.01f)
+                                    val earned = starIdx <= summary.stars
                                     Icon(
-                                        imageVector = if (starIdx <= summary.stars) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        imageVector = if (earned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                         contentDescription = null,
-                                        tint = if (starIdx <= summary.stars) palette.secondary else palette.textMuted,
-                                        modifier = Modifier.size(44.dp),
+                                        tint = if (earned) palette.secondary else palette.textMuted,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .graphicsLayer {
+                                                scaleX = s
+                                                scaleY = s
+                                                alpha = s.coerceIn(0f, 1f)
+                                            },
                                     )
                                 }
                             }
@@ -940,17 +963,41 @@ fun GameScreen(
 }
 
 @Composable
-private fun HudMetric(label: String, value: String, accent: Color, labelColor: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun HudDivider(color: Color) {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(24.dp)
+            .background(color),
+    )
+}
+
+@Composable
+private fun HudMetric(
+    label: String,
+    value: String,
+    accent: Color,
+    labelColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = JetBrainsMonoFamily,
+                fontFeatureSettings = "tnum",
+            ),
             color = accent,
+            maxLines = 1,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = labelColor,
+            maxLines = 1,
         )
     }
 }
@@ -967,9 +1014,17 @@ private fun ActionDockButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "dock_press",
+    )
     Surface(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(18.dp),
         color = if (enabled) surfaceColor else surfaceColor.copy(alpha = 0.45f),
         contentColor = if (enabled) tint else disabledColor,
@@ -977,7 +1032,12 @@ private fun ActionDockButton(
             1.dp,
             if (enabled) outlineColor else outlineColor.copy(alpha = 0.35f),
         ),
-        modifier = modifier.height(60.dp),
+        modifier = modifier
+            .height(60.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),

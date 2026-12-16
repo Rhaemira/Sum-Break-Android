@@ -3,266 +3,434 @@ package com.example.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.math.pow
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * High-clarity 44.1 kHz procedural PCM synthesizer producing warm Apple-inspired marimba,
- * glass-celesta, and crystalline chimes with soft-clipped harmonic layering.
+ * Low-latency 44.1 kHz polyphonic PCM synthesizer backed by a persistent streaming AudioTrack
+ * mixer. Overlapping tile taps, magnetic hover detents, Rhodes/marimba merge chords, and victory
+ * arpeggios mix cleanly in float headroom with raised-cosine attack envelopes and soft clipping.
  */
 class SoundEffectsManager {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
     var isEnabled: Boolean = true
 
     private val sampleRate = 44100
+    private val voices = CopyOnWriteArrayList<SynthVoice>()
+    private val engineLock = Any()
+
+    @Volatile
+    private var workerThread: Thread? = null
+
+    @Volatile
+    private var lastActivityMs: Long = 0L
+
+    private interface SynthVoice {
+        val totalSamples: Int
+        var cursor: Int
+        fun nextSample(): Double
+    }
+
+    private class ToneVoice(
+        private val sampleRate: Int,
+        durationSec: Double,
+        private val startFreq: Double,
+        private val endFreq: Double,
+        private val amplitude: Double,
+        private val harmonic2: Double = 0.24,
+        private val harmonic3: Double = 0.08,
+        private val attackMs: Double = 4.0,
+        private val decayRate: Double = 9.5,
+        private val chorusDetune: Double = 0.0,
+        private val delaySamples: Int = 0,
+    ) : SynthVoice {
+        override val totalSamples: Int = delaySamples + (sampleRate * durationSec).toInt().coerceAtLeast(128)
+        override var cursor: Int = 0
+
+        private val activeLength = (totalSamples - delaySamples).coerceAtLeast(1)
+        private val attackSamples = ((sampleRate * attackMs) / 1000.0).coerceAtLeast(1.0)
+        private var phase1 = 0.0
+        private var phase2 = 0.0
+
+        override fun nextSample(): Double {
+            val idx = cursor++
+            if (idx < delaySamples) return 0.0
+            val local = idx - delaySamples
+            val t = local.toDouble() / sampleRate
+            val progress = local.toDouble() / activeLength
+            val freq = startFreq + (endFreq - startFreq) * progress
+            val delta1 = (2.0 * PI * freq) / sampleRate
+            phase1 += delta1
+
+            val attackEnv = if (local < attackSamples) {
+                0.5 * (1.0 - kotlin.math.cos(PI * local / attackSamples))
+            } else {
+                1.0
+            }
+            val fadeOut = if (local > activeLength - 180) {
+                ((activeLength - local).toDouble() / 180.0).coerceIn(0.0, 1.0)
+            } else {
+                1.0
+            }
+            val decayEnv = exp(-t * decayRate)
+            val env = attackEnv * decayEnv * fadeOut
+
+            var wave = sin(phase1) +
+                harmonic2 * sin(phase1 * 2.0) * exp(-t * (decayRate * 1.45)) +
+                harmonic3 * sin(phase1 * 3.0) * exp(-t * (decayRate * 2.2))
+
+            if (chorusDetune > 0.0) {
+                phase2 += delta1 * (1.0 + chorusDetune)
+                wave = (wave + 0.42 * sin(phase2)) * 0.78
+            }
+            return wave * env * amplitude
+        }
+    }
 
     fun playTilePickup() {
         if (!isEnabled) return
-        scope.launch {
-            // Crisp tactile glassy tap
-            val len = (sampleRate * 0.055).toInt()
-            val buffer = ShortArray(len)
-            var phase = 0.0
-            for (i in 0 until len) {
-                val t = i.toDouble() / sampleRate
-                val p = i.toDouble() / len
-                val freq = 760.0 + 320.0 * p
-                phase += 2.0 * PI * freq / sampleRate
-                val env = (1.0 - exp(-t * 450.0)) * exp(-t * 58.0)
-                val body = sin(phase) + 0.25 * sin(phase * 2.0)
-                val sample = tanh(body * 0.85) * env * 0.24
-                buffer[i] = toPcm16(sample)
-            }
-            playPcmBuffer(buffer)
-        }
+        // Crisp damped wood/glass tap + soft air transient
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.065,
+                startFreq = 320.0,
+                endFreq = 540.0,
+                amplitude = 0.22,
+                harmonic2 = 0.18,
+                harmonic3 = 0.05,
+                attackMs = 2.0,
+                decayRate = 55.0,
+            ),
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.045,
+                startFreq = 1480.0,
+                endFreq = 1640.0,
+                amplitude = 0.09,
+                harmonic2 = 0.0,
+                harmonic3 = 0.0,
+                attackMs = 1.5,
+                decayRate = 85.0,
+            ),
+        )
     }
 
     fun playTileHoverSnap() {
         if (!isEnabled) return
-        scope.launch {
-            val len = (sampleRate * 0.032).toInt()
-            val buffer = ShortArray(len)
-            for (i in 0 until len) {
-                val t = i.toDouble() / sampleRate
-                val env = (1.0 - exp(-t * 600.0)) * exp(-t * 95.0)
-                val wave = sin(2.0 * PI * 1180.0 * t) * 0.7 + sin(2.0 * PI * 1770.0 * t) * 0.3
-                buffer[i] = toPcm16(wave * env * 0.16)
-            }
-            playPcmBuffer(buffer)
-        }
+        // Precision iPhone-style magnetic detent tick
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.028,
+                startFreq = 1850.0,
+                endFreq = 1320.0,
+                amplitude = 0.11,
+                harmonic2 = 0.12,
+                harmonic3 = 0.0,
+                attackMs = 1.0,
+                decayRate = 120.0,
+            ),
+        )
     }
 
     fun playMerge(resultValue: Int, combo: Int, isWildcard: Boolean) {
         if (!isEnabled) return
-        scope.launch {
-            if (isWildcard) {
-                playArpeggio(
-                    freqs = doubleArrayOf(523.25, 659.25, 783.99, 987.77, 1046.50),
-                    stepSec = 0.042,
-                    noteTailSec = 0.28,
-                    volume = 0.34,
-                )
-            } else {
-                // Warm Lydian pentatonic ladder synced to tile power & combo
-                val scale = doubleArrayOf(
-                    293.66, // D4
-                    329.63, // E4
-                    369.99, // F#4
-                    440.00, // A4
-                    493.88, // B4
-                    587.33, // D5
-                    659.25, // E5
-                    739.99, // F#5
-                    880.00, // A5
-                    987.77, // B5
-                    1174.66, // D6
-                )
-                val tierIndex = (Integer.numberOfTrailingZeros(resultValue.coerceAtLeast(1)) + (combo - 1).coerceAtLeast(0))
-                    .coerceIn(0, scale.lastIndex)
-                val root = scale[tierIndex]
-                playMarimbaChord(
-                    freqs = doubleArrayOf(root, root * 1.5, root * 2.0),
-                    weights = doubleArrayOf(1.0, 0.48, 0.22),
-                    durationMs = 210,
-                    volume = 0.32,
+        if (isWildcard) {
+            val chord = doubleArrayOf(523.25, 659.25, 783.99, 987.77, 1174.66)
+            val batch = chord.mapIndexed { idx, f ->
+                ToneVoice(
+                    sampleRate = sampleRate,
+                    durationSec = 0.34,
+                    startFreq = f,
+                    endFreq = f,
+                    amplitude = 0.18,
+                    harmonic2 = 0.30,
+                    harmonic3 = 0.10,
+                    attackMs = 4.0,
+                    decayRate = 7.2,
+                    chorusDetune = 0.0032,
+                    delaySamples = (idx * 0.034 * sampleRate).toInt(),
                 )
             }
+            enqueue(*batch.toTypedArray())
+            return
         }
+
+        // Warm D-major9 / Lydian pentatonic ladder mapped to tile tier + combo chain
+        val scale = doubleArrayOf(
+            293.66, // D4
+            329.63, // E4
+            369.99, // F#4
+            440.00, // A4
+            493.88, // B4
+            587.33, // D5
+            659.25, // E5
+            739.99, // F#5
+            880.00, // A5
+            987.77, // B5
+            1174.66, // D6
+        )
+        val tierIdx = (Integer.numberOfTrailingZeros(resultValue.coerceAtLeast(1)) + (combo - 1).coerceAtLeast(0))
+            .coerceIn(0, scale.lastIndex)
+        val root = scale[tierIdx]
+        val fifth = root * 1.4983
+        val octave = root * 2.0
+
+        enqueue(
+            // Tactile mallet body
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.055,
+                startFreq = 190.0,
+                endFreq = 115.0,
+                amplitude = 0.16,
+                harmonic2 = 0.0,
+                harmonic3 = 0.0,
+                attackMs = 1.5,
+                decayRate = 65.0,
+            ),
+            // Warm Rhodes/Marimba root
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.28,
+                startFreq = root,
+                endFreq = root,
+                amplitude = 0.24,
+                harmonic2 = 0.28,
+                harmonic3 = 0.10,
+                attackMs = 3.5,
+                decayRate = 8.2,
+                chorusDetune = 0.0028,
+            ),
+            // Harmonic fifth bloom
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.24,
+                startFreq = fifth,
+                endFreq = fifth,
+                amplitude = 0.12,
+                harmonic2 = 0.15,
+                harmonic3 = 0.0,
+                attackMs = 5.0,
+                decayRate = 9.8,
+                delaySamples = (0.012 * sampleRate).toInt(),
+            ),
+            // Glass octave shimmer
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.20,
+                startFreq = octave,
+                endFreq = octave,
+                amplitude = 0.08,
+                harmonic2 = 0.0,
+                harmonic3 = 0.0,
+                attackMs = 4.0,
+                decayRate = 12.5,
+                delaySamples = (0.018 * sampleRate).toInt(),
+            ),
+        )
     }
 
     fun playUndo() {
         if (!isEnabled) return
-        scope.launch {
-            playArpeggio(
-                freqs = doubleArrayOf(587.33, 440.00),
-                stepSec = 0.045,
-                noteTailSec = 0.14,
-                volume = 0.22,
-            )
-        }
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.12,
+                startFreq = 587.33,
+                endFreq = 587.33,
+                amplitude = 0.16,
+                attackMs = 3.0,
+                decayRate = 16.0,
+            ),
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.15,
+                startFreq = 440.00,
+                endFreq = 440.00,
+                amplitude = 0.16,
+                attackMs = 3.0,
+                decayRate = 13.0,
+                delaySamples = (0.038 * sampleRate).toInt(),
+            ),
+        )
     }
 
     fun playInvalidDrop() {
         if (!isEnabled) return
-        scope.launch {
-            val len = (sampleRate * 0.12).toInt()
-            val buffer = ShortArray(len)
-            var phase = 0.0
-            for (i in 0 until len) {
-                val t = i.toDouble() / sampleRate
-                val p = i.toDouble() / len
-                val freq = 185.0 - 55.0 * p
-                phase += 2.0 * PI * freq / sampleRate
-                val env = (1.0 - exp(-t * 280.0)) * exp(-t * 26.0)
-                val wave = sin(phase) + 0.3 * sin(phase * 1.5)
-                buffer[i] = toPcm16(tanh(wave) * env * 0.25)
-            }
-            playPcmBuffer(buffer)
-        }
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.11,
+                startFreq = 165.0,
+                endFreq = 92.0,
+                amplitude = 0.20,
+                harmonic2 = 0.22,
+                harmonic3 = 0.0,
+                attackMs = 2.5,
+                decayRate = 28.0,
+            ),
+        )
     }
 
     fun playHintPing() {
         if (!isEnabled) return
-        scope.launch {
-            playArpeggio(
-                freqs = doubleArrayOf(659.25, 987.77, 1318.51),
-                stepSec = 0.055,
-                noteTailSec = 0.26,
-                volume = 0.26,
-            )
-        }
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.22,
+                startFreq = 659.25,
+                endFreq = 659.25,
+                amplitude = 0.16,
+                harmonic2 = 0.20,
+                attackMs = 4.0,
+                decayRate = 9.5,
+                chorusDetune = 0.0025,
+            ),
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.28,
+                startFreq = 987.77,
+                endFreq = 987.77,
+                amplitude = 0.17,
+                harmonic2 = 0.22,
+                attackMs = 4.0,
+                decayRate = 8.0,
+                chorusDetune = 0.0025,
+                delaySamples = (0.055 * sampleRate).toInt(),
+            ),
+        )
     }
 
     fun playSolutionFound() {
         if (!isEnabled) return
-        scope.launch {
-            playArpeggio(
-                freqs = doubleArrayOf(587.33, 739.99, 880.00, 1174.66),
-                stepSec = 0.05,
-                noteTailSec = 0.34,
-                volume = 0.30,
+        val notes = doubleArrayOf(587.33, 739.99, 880.00, 1174.66)
+        val batch = notes.mapIndexed { idx, f ->
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.32,
+                startFreq = f,
+                endFreq = f,
+                amplitude = 0.17,
+                harmonic2 = 0.24,
+                attackMs = 4.0,
+                decayRate = 7.8,
+                chorusDetune = 0.003,
+                delaySamples = (idx * 0.045 * sampleRate).toInt(),
             )
         }
+        enqueue(*batch.toTypedArray())
     }
 
     fun playStepTick(stepIndex: Int) {
         if (!isEnabled) return
-        scope.launch {
-            val notes = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.00, 1046.50)
-            val freq = notes[stepIndex.coerceAtLeast(0) % notes.size]
-            playMarimbaChord(
-                freqs = doubleArrayOf(freq, freq * 2.0),
-                weights = doubleArrayOf(1.0, 0.3),
-                durationMs = 130,
-                volume = 0.22,
-            )
-        }
+        val notes = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.00, 1046.50)
+        val f = notes[stepIndex.coerceAtLeast(0) % notes.size]
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.15,
+                startFreq = f,
+                endFreq = f,
+                amplitude = 0.16,
+                harmonic2 = 0.22,
+                attackMs = 3.0,
+                decayRate = 14.0,
+            ),
+        )
     }
 
     fun playDeadEnd() {
         if (!isEnabled) return
-        scope.launch {
-            playArpeggio(
-                freqs = doubleArrayOf(311.13, 233.08),
-                stepSec = 0.09,
-                noteTailSec = 0.28,
-                volume = 0.24,
-            )
-        }
+        enqueue(
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.20,
+                startFreq = 329.63,
+                endFreq = 329.63,
+                amplitude = 0.16,
+                harmonic2 = 0.18,
+                attackMs = 5.0,
+                decayRate = 10.0,
+            ),
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = 0.28,
+                startFreq = 246.94,
+                endFreq = 246.94,
+                amplitude = 0.17,
+                harmonic2 = 0.18,
+                attackMs = 5.0,
+                decayRate = 8.0,
+                delaySamples = (0.08 * sampleRate).toInt(),
+            ),
+        )
     }
 
     fun playVictoryFanfare() {
         if (!isEnabled) return
-        scope.launch {
-            playArpeggio(
-                freqs = doubleArrayOf(523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98),
-                stepSec = 0.068,
-                noteTailSec = 0.58,
-                volume = 0.36,
+        // Lush Dmaj9 celebratory arpeggio with sustained celesta tail
+        val notes = doubleArrayOf(587.33, 739.99, 880.00, 1108.73, 1318.51, 1760.00)
+        val batch = notes.mapIndexed { idx, f ->
+            ToneVoice(
+                sampleRate = sampleRate,
+                durationSec = if (idx == notes.lastIndex) 0.65 else 0.42,
+                startFreq = f,
+                endFreq = f,
+                amplitude = if (idx == notes.lastIndex) 0.22 else 0.17,
+                harmonic2 = 0.26,
+                harmonic3 = 0.08,
+                attackMs = 4.5,
+                decayRate = if (idx == notes.lastIndex) 4.8 else 6.8,
+                chorusDetune = 0.0035,
+                delaySamples = (idx * 0.062 * sampleRate).toInt(),
             )
         }
+        enqueue(*batch.toTypedArray())
     }
 
-    private fun playMarimbaChord(
-        freqs: DoubleArray,
-        weights: DoubleArray,
-        durationMs: Int,
-        volume: Double,
-    ) {
-        val numSamples = (sampleRate * (durationMs / 1000.0)).toInt().coerceAtLeast(256)
-        val buffer = ShortArray(numSamples)
-        val weightSum = weights.sum().coerceAtLeast(1.0)
-        for (i in 0 until numSamples) {
-            val t = i.toDouble() / sampleRate
-            val progress = i.toDouble() / numSamples
-            val attack = 1.0 - exp(-t * 360.0)
-            val decay = (1.0 - progress).pow(1.25) * exp(-t * 8.5)
-            var sum = 0.0
-            for (idx in freqs.indices) {
-                val f = freqs[idx]
-                val w = weights.getOrElse(idx) { 0.4 }
-                // Warm fundamental + slight 2nd harmonic + gentle 4th-harmonic bell shimmer at attack
-                val osc = sin(2.0 * PI * f * t) +
-                    0.26 * sin(2.0 * PI * f * 2.0 * t) * exp(-t * 14.0) +
-                    0.08 * sin(2.0 * PI * f * 4.0 * t) * exp(-t * 32.0)
-                sum += osc * w
+    private fun enqueue(vararg newVoices: SynthVoice) {
+        if (voices.size > 32) {
+            voices.clear()
+        }
+        voices.addAll(newVoices)
+        lastActivityMs = System.currentTimeMillis()
+        ensureMixerRunning()
+    }
+
+    private fun ensureMixerRunning() {
+        val current = workerThread
+        if (current != null && current.isAlive) return
+        synchronized(engineLock) {
+            val existing = workerThread
+            if (existing != null && existing.isAlive) return
+            val t = Thread({
+                runMixerLoop()
+            }, "SumBreakAudioMixer").apply {
+                isDaemon = true
+                priority = Thread.MAX_PRIORITY - 1
             }
-            val sample = tanh((sum / weightSum) * 1.1) * attack * decay * volume
-            buffer[i] = toPcm16(sample)
+            workerThread = t
+            t.start()
         }
-        playPcmBuffer(buffer)
     }
 
-    private fun playArpeggio(
-        freqs: DoubleArray,
-        stepSec: Double,
-        noteTailSec: Double,
-        volume: Double,
-    ) {
-        val stepSamples = (sampleRate * stepSec).toInt()
-        val tailSamples = (sampleRate * noteTailSec).toInt()
-        val totalSamples = (stepSamples * (freqs.size - 1).coerceAtLeast(0)) + tailSamples
-        val mix = DoubleArray(totalSamples)
-
-        freqs.forEachIndexed { idx, freq ->
-            val start = idx * stepSamples
-            val len = if (idx == freqs.lastIndex) tailSamples else (sampleRate * (noteTailSec * 0.72)).toInt()
-            for (i in 0 until len) {
-                val pos = start + i
-                if (pos >= totalSamples) break
-                val t = i.toDouble() / sampleRate
-                val env = (1.0 - exp(-t * 320.0)) * exp(-t * 7.2)
-                val wave = sin(2.0 * PI * freq * t) +
-                    0.28 * sin(2.0 * PI * freq * 2.0 * t) * exp(-t * 12.0)
-                mix[pos] += wave * env
-            }
-        }
-
-        val buffer = ShortArray(totalSamples)
-        for (i in 0 until totalSamples) {
-            buffer[i] = toPcm16(tanh(mix[i] * 0.65) * volume)
-        }
-        playPcmBuffer(buffer)
-    }
-
-    private fun toPcm16(sample: Double): Short =
-        (sample * Short.MAX_VALUE).toInt()
-            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            .toShort()
-
-    private fun playPcmBuffer(buffer: ShortArray) {
-        runCatching {
-            val track = AudioTrack.Builder()
+    private fun runMixerLoop() {
+        var track: AudioTrack? = null
+        try {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(2048)
+            val chunkSamples = min(1024, (minBuf / 2).coerceAtLeast(512))
+            track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -276,16 +444,64 @@ class SoundEffectsManager {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(buffer.size * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(maxOf(minBuf, chunkSamples * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            track.write(buffer, 0, buffer.size)
+            if (track.state != AudioTrack.STATE_INITIALIZED) return
             track.play()
-            val sleepMs = ((buffer.size.toDouble() / sampleRate) * 1000.0).toLong() + 35L
-            Thread.sleep(sleepMs)
-            track.stop()
-            track.release()
+
+            val pcm = ShortArray(chunkSamples)
+            while (true) {
+                val now = System.currentTimeMillis()
+                if (voices.isEmpty() && now - lastActivityMs > 1800L) {
+                    break
+                }
+                if (voices.isEmpty()) {
+                    pcm.fill(0)
+                    track.write(pcm, 0, chunkSamples)
+                    continue
+                }
+
+                val active = voices.toList()
+                val completed = mutableListOf<SynthVoice>()
+                for (i in 0 until chunkSamples) {
+                    var sum = 0.0
+                    for (v in active) {
+                        if (v.cursor < v.totalSamples) {
+                            sum += v.nextSample()
+                        }
+                    }
+                    val limited = tanh(sum)
+                    pcm[i] = (limited * Short.MAX_VALUE)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                for (v in active) {
+                    if (v.cursor >= v.totalSamples) {
+                        completed.add(v)
+                    }
+                }
+                if (completed.isNotEmpty()) {
+                    voices.removeAll(completed.toSet())
+                }
+                lastActivityMs = System.currentTimeMillis()
+                track.write(pcm, 0, chunkSamples)
+            }
+        } catch (_: Throwable) {
+            // Audio device unavailable (e.g., Robolectric/headless JVM)
+        } finally {
+            runCatching { track?.pause() }
+            runCatching { track?.flush() }
+            runCatching { track?.stop() }
+            runCatching { track?.release() }
+            synchronized(engineLock) {
+                workerThread = null
+                if (voices.isNotEmpty()) {
+                    ensureMixerRunning()
+                }
+            }
         }
     }
 }

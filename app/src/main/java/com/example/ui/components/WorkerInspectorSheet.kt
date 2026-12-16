@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,11 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.SolverTelemetry
 import com.example.engine.WorkerStatus
 import com.example.ui.theme.LocalSumBreakPalette
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +50,7 @@ fun WorkerInspectorSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = LocalSumBreakPalette.current
+    val haptic = LocalHapticFeedback.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -110,7 +115,7 @@ fun WorkerInspectorSheet(
                 }
             }
 
-            // Segmented Apple-style Worker Count Picker
+            // Smooth Tactile Worker Count Slider
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = palette.surfaceElevated,
@@ -120,7 +125,7 @@ fun WorkerInspectorSheet(
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -140,40 +145,47 @@ fun WorkerInspectorSheet(
                             Text(
                                 text = "$configuredWorkerCount Workers",
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = palette.accent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
 
+                    Slider(
+                        value = configuredWorkerCount.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = raw.roundToInt().coerceIn(1, 8)
+                            if (snapped != configuredWorkerCount) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onWorkerCountChanged(snapped)
+                            }
+                        },
+                        valueRange = 1f..8f,
+                        steps = 6,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.surfaceSubtle,
+                            activeTickColor = palette.onAccent.copy(alpha = 0.65f),
+                            inactiveTickColor = palette.outline,
+                        ),
+                    )
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         (1..8).forEach { count ->
-                            val selected = configuredWorkerCount == count
-                            Surface(
-                                onClick = { onWorkerCountChanged(count) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) palette.accent else palette.surfaceSubtle,
-                                contentColor = if (selected) palette.onAccent else palette.textSecondary,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) palette.accent else palette.outline.copy(alpha = 0.5f),
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = count.toString(),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) palette.onAccent else palette.textSecondary,
-                                    )
-                                }
-                            }
+                            val active = configuredWorkerCount == count
+                            Text(
+                                text = count.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) palette.accent else palette.textMuted,
+                            )
                         }
                     }
                 }
