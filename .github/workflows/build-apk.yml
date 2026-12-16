@@ -41,11 +41,11 @@ jobs:
         with:
           packages: ''
 
-      - name: Accept SDK licenses & install Android 36.1
+      - name: Accept SDK licenses & install Android 36 / 36.1
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -63,11 +63,32 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
+      - name: Compile Debug Kotlin
+        run: >-
+          ./gradlew :app:compileDebugKotlin
+          --max-workers=2 --console=plain
+          "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+
       - name: Run unit & Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: >-
+          ./gradlew :app:testDebugUnitTest
+          --max-workers=2 --console=plain
+          "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: >-
+          ./gradlew :app:assembleDebug
+          --max-workers=2 --console=plain
+          "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Stage Debug APK
         shell: bash
@@ -101,7 +122,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
           export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
-          ./gradlew :app:assembleRelease --stacktrace
+          ./gradlew :app:assembleRelease --max-workers=2 --console=plain "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
           cp app/build/outputs/apk/release/app-release.apk dist-apk/SumBreak-release.apk
           echo "built_release=true" >> "$GITHUB_OUTPUT"
 
