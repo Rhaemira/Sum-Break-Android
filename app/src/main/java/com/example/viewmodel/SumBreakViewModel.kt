@@ -2,9 +2,12 @@ package com.example.viewmodel
 
 import android.content.Context
 import android.util.Log
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundEffectsManager
+import com.example.auth.clearLocalSessionArtifacts
+import com.example.data.AccountDeletionOutcome
 import com.example.data.DailyCompletion
 import com.example.data.LevelProgress
 import com.example.data.PlayerSettings
@@ -23,11 +26,15 @@ import com.example.engine.ReplicatedWorkerPool
 import com.example.engine.SolveResult
 import com.example.engine.SolverTelemetry
 import com.example.live.LiveActivityManager
+import com.example.ui.theme.AppThemeOption
 import com.example.widget.SumBreakWidgetProvider
 import com.example.widget.WidgetStateStore
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +47,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SumBreakViewModel(
     private val appContext: Context,
@@ -120,9 +128,16 @@ class SumBreakViewModel(
     private val _gameState = MutableStateFlow(GameUiState())
     val gameState: StateFlow<GameUiState> = _gameState.asStateFlow()
 
+    private val _accountStatusMessage = MutableStateFlow<String?>(null)
+    val accountStatusMessage: StateFlow<String?> = _accountStatusMessage.asStateFlow()
+
+    private val _isAccountActionBusy = MutableStateFlow(false)
+    val isAccountActionBusy: StateFlow<Boolean> = _isAccountActionBusy.asStateFlow()
+
     private var timerJob: Job? = null
     private var solverJob: Job? = null
     private var autoPlayJob: Job? = null
+    private var deadEndCheckJob: Job? = null
     private var feedbackCounter = 0L
     private var runCounter = 0L
     private var currentRunId = "run_0"
@@ -207,6 +222,7 @@ class SumBreakViewModel(
     private fun loadBoard(level: LevelDefinition, mode: GameMode) {
         solverJob?.cancel()
         autoPlayJob?.cancel()
+        deadEndCheckJob?.cancel()
         runCounter++
         currentRunId = "run_${runCounter}_${level.id}"
         hasLoadedAnyBoard = true
@@ -277,9 +293,23 @@ class SumBreakViewModel(
         }
     }
 
+    fun applyActiveHint() {
+        val hint = _gameState.value.activeHint ?: return
+        if (_gameState.value.victory != null || _gameState.value.isAutoPlayingSolution) return
+        if (_gameState.value.board.canMerge(hint.from, hint.to)) {
+            performMerge(hint.from, hint.to)
+        }
+    }
+
+    fun dismissDeadEndModal() {
+        _gameState.update { it.copy(deadEndDismissed = true) }
+    }
+
     private fun performMerge(from: CellPos, to: CellPos, fromSolutionPlayback: Boolean = false) {
         val state = _gameState.value
         if (!state.board.canMerge(from, to)) return
+
+        deadEndCheckJob?.cancel()
 
         val fromVal = state.board.get(from)
         val toVal = state.board.get(to)
@@ -348,18 +378,23 @@ class SumBreakViewModel(
             )
         } else null
 
+        val updatedUndoStack = state.undoStack + snapshot
+
         _gameState.update {
             it.copy(
                 board = nextBoard,
-                undoStack = it.undoStack + snapshot,
+                undoStack = updatedUndoStack,
                 moves = nextMoves,
                 score = nextScore,
                 combo = nextCombo,
                 selectedCell = null,
                 validTargets = emptyList(),
                 activeHint = null,
+                activeHintRemainingMoves = null,
                 hintMessage = null,
                 deadEndRewindSteps = null,
+                deadEndDismissed = false,
+                isAnalyzingDeadEnd = deadEndNow,
                 solutionMoves = clearedSolutions,
                 solutionStepIndex = updatedSolutionIndex,
                 isAutoPlayingSolution = if (solvedNow) false else it.isAutoPlayingSolution,
@@ -369,10 +404,31 @@ class SumBreakViewModel(
             )
         }
 
+        if (deadEndNow && !fromSolutionPlayback) {
+            analyzeDeadEndRewindAsync(nextBoard, updatedUndoStack.map { it.board })
+        }
         if (victorySummary != null) {
             persistVictory(victorySummary)
         }
         syncLiveActivityAndWidget()
+    }
+
+    private fun analyzeDeadEndRewindAsync(deadBoard: BoardState, historyBoards: List<BoardState>) {
+        deadEndCheckJob?.cancel()
+        deadEndCheckJob = viewModelScope.launch {
+            val workers = settings.value.workerCount
+            val eval = workerPool.evaluateHint(deadBoard, historyBoards, workers)
+            _gameState.update { current ->
+                if (!current.isDeadEnd) return@update current
+                when (eval) {
+                    is HintEvaluation.DeadEndUndoAdvice -> current.copy(
+                        isAnalyzingDeadEnd = false,
+                        deadEndRewindSteps = eval.undoStepsNeeded,
+                    )
+                    else -> current.copy(isAnalyzingDeadEnd = false)
+                }
+            }
+        }
     }
 
     private fun computeStars(
@@ -431,6 +487,7 @@ class SumBreakViewModel(
         val state = _gameState.value
         val last = state.undoStack.lastOrNull() ?: return
         autoPlayJob?.cancel()
+        deadEndCheckJob?.cancel()
         soundManager.playUndo()
         _gameState.update {
             it.copy(
@@ -442,8 +499,11 @@ class SumBreakViewModel(
                 selectedCell = null,
                 validTargets = emptyList(),
                 activeHint = null,
+                activeHintRemainingMoves = null,
                 hintMessage = null,
                 deadEndRewindSteps = null,
+                deadEndDismissed = false,
+                isAnalyzingDeadEnd = false,
                 solutionMoves = null,
                 solutionStepIndex = 0,
                 isAutoPlayingSolution = false,
@@ -462,6 +522,7 @@ class SumBreakViewModel(
         val state = _gameState.value
         val steps = state.deadEndRewindSteps ?: return
         if (steps <= 0 || steps > state.undoStack.size) return
+        deadEndCheckJob?.cancel()
         val targetIdx = state.undoStack.size - steps
         val targetSnap = state.undoStack[targetIdx]
         soundManager.playUndo()
@@ -475,8 +536,11 @@ class SumBreakViewModel(
                 selectedCell = null,
                 validTargets = emptyList(),
                 activeHint = null,
-                hintMessage = "Rewound $steps move(s) to a verified solvable board.",
+                activeHintRemainingMoves = null,
+                hintMessage = "Rewound $steps move(s) back to a solvable board.",
                 deadEndRewindSteps = null,
+                deadEndDismissed = false,
+                isAnalyzingDeadEnd = false,
                 isDeadEnd = targetSnap.board.isDeadEnd(),
             )
         }
@@ -487,15 +551,16 @@ class SumBreakViewModel(
         val state = _gameState.value
         if (state.victory != null || state.isWorkerBusy) return
         solverJob?.cancel()
+        deadEndCheckJob?.cancel()
         val workers = settings.value.workerCount
 
         solverJob = viewModelScope.launch {
             _gameState.update {
                 it.copy(
                     isWorkerBusy = true,
-                    workerBusyLabel = "$workers workers scanning...",
+                    workerBusyLabel = "$workers workers scanning…",
                     hintMessage = null,
-                    deadEndRewindSteps = null,
+                    activeHintRemainingMoves = null,
                 )
             }
             syncLiveActivityAndWidget()
@@ -506,12 +571,19 @@ class SumBreakViewModel(
                 is HintEvaluation.MoveHint -> {
                     soundManager.playHintPing()
                     repository.recordHintUsed(currentUserId)
+                    val move = evaluation.move
+                    val fromV = state.board.get(move.from)
+                    val toV = state.board.get(move.to)
+                    val fromLabel = if (fromV == BoardState.WILDCARD_X2) "×2" else fromV.toString()
+                    val toLabel = if (toV == BoardState.WILDCARD_X2) "×2" else toV.toString()
+                    val summary = "Merge $fromLabel + $toLabel → ${move.resultValue} • ${evaluation.remainingMoves} moves to clear"
                     _gameState.update {
                         it.copy(
                             isWorkerBusy = false,
-                            activeHint = evaluation.move,
+                            activeHint = move,
+                            activeHintRemainingMoves = evaluation.remainingMoves,
                             hintsUsedInRun = it.hintsUsedInRun + 1,
-                            hintMessage = "Worker #${(evaluation.telemetry.solvedByWorkerId ?: 0) + 1} found a winning path (${evaluation.remainingMoves} moves left).",
+                            hintMessage = summary,
                         )
                     }
                 }
@@ -521,8 +593,11 @@ class SumBreakViewModel(
                         it.copy(
                             isWorkerBusy = false,
                             activeHint = null,
+                            activeHintRemainingMoves = null,
+                            isAnalyzingDeadEnd = false,
+                            deadEndDismissed = false,
                             deadEndRewindSteps = evaluation.undoStepsNeeded,
-                            hintMessage = "Current board is a dead end. Rewind ${evaluation.undoStepsNeeded} move(s) to restore solvability.",
+                            hintMessage = if (it.isDeadEnd) null else "Board is unsolvable from here. Rewind ${evaluation.undoStepsNeeded} move(s).",
                         )
                     }
                 }
@@ -531,7 +606,9 @@ class SumBreakViewModel(
                         it.copy(
                             isWorkerBusy = false,
                             activeHint = null,
-                            hintMessage = "No path found from this board — tap Restart or Solution.",
+                            activeHintRemainingMoves = null,
+                            isAnalyzingDeadEnd = false,
+                            hintMessage = if (it.isDeadEnd) null else "No winning path found from here — tap Solution to reset & watch.",
                         )
                     }
                 }
@@ -545,30 +622,32 @@ class SumBreakViewModel(
         if (state.victory != null || state.isWorkerBusy) return
         solverJob?.cancel()
         autoPlayJob?.cancel()
+        deadEndCheckJob?.cancel()
         val workers = settings.value.workerCount
 
         solverJob = viewModelScope.launch {
             _gameState.update {
                 it.copy(
                     isWorkerBusy = true,
-                    workerBusyLabel = "$workers workers solving level...",
+                    workerBusyLabel = "$workers workers solving level…",
                     hintMessage = null,
                     activeHint = null,
+                    activeHintRemainingMoves = null,
                     deadEndRewindSteps = null,
+                    deadEndDismissed = false,
                 )
             }
 
             var solveFromScratch = false
             var result = workerPool.solveParallel(state.board, workers, "Full Solution")
             if (result !is SolveResult.Solved && state.undoStack.isNotEmpty()) {
-                // Current board was dead-ended; solve from initial board and reset cleanly
                 solveFromScratch = true
                 result = workerPool.solveParallel(state.level.toInitialBoard(), workers, "Initial Solution")
             }
 
             when (result) {
                 is SolveResult.Solved -> {
-                    soundManager.playHintPing()
+                    soundManager.playSolutionFound()
                     val baseBoard = if (solveFromScratch) state.level.toInitialBoard() else state.board
                     _gameState.update {
                         it.copy(
@@ -579,11 +658,14 @@ class SumBreakViewModel(
                             score = if (solveFromScratch) 0 else it.score,
                             combo = 0,
                             isDeadEnd = false,
+                            isAnalyzingDeadEnd = false,
+                            deadEndDismissed = false,
                             solutionMoves = result.moves,
                             solutionStepIndex = 0,
                             usedSolutionPlayback = true,
                             activeHint = result.moves.firstOrNull(),
-                            hintMessage = "Solved in ${result.telemetry.elapsedMs}ms by Worker #${(result.telemetry.solvedByWorkerId ?: 0) + 1} (${result.moves.size} steps).",
+                            activeHintRemainingMoves = result.moves.size,
+                            hintMessage = "Worker #${(result.telemetry.solvedByWorkerId ?: 0) + 1} solved in ${result.telemetry.elapsedMs}ms (${result.moves.size} steps).",
                         )
                     }
                 }
@@ -606,10 +688,17 @@ class SumBreakViewModel(
         val idx = state.solutionStepIndex
         if (idx >= moves.size) return
         val move = moves[idx]
+        soundManager.playStepTick(idx)
         performMerge(move.from, move.to, fromSolutionPlayback = true)
         val nextState = _gameState.value
         val nextMove = nextState.solutionMoves?.getOrNull(nextState.solutionStepIndex)
-        _gameState.update { it.copy(activeHint = nextMove) }
+        val remaining = (nextState.solutionMoves?.size ?: 0) - nextState.solutionStepIndex
+        _gameState.update {
+            it.copy(
+                activeHint = nextMove,
+                activeHintRemainingMoves = if (nextMove != null) remaining else null,
+            )
+        }
     }
 
     fun stepSolutionBackward() {
@@ -627,6 +716,7 @@ class SumBreakViewModel(
                 combo = 0,
                 solutionStepIndex = prevIdx,
                 activeHint = it.solutionMoves?.getOrNull(prevIdx),
+                activeHintRemainingMoves = (it.solutionMoves?.size ?: 0) - prevIdx,
                 isDeadEnd = false,
                 victory = null,
             )
@@ -669,6 +759,7 @@ class SumBreakViewModel(
                 solutionStepIndex = 0,
                 isAutoPlayingSolution = false,
                 activeHint = null,
+                activeHintRemainingMoves = null,
                 hintMessage = null,
             )
         }
@@ -676,6 +767,59 @@ class SumBreakViewModel(
 
     fun dismissStatusNotice() {
         _gameState.update { it.copy(statusNotice = null) }
+    }
+
+    fun dismissAccountStatusMessage() {
+        _accountStatusMessage.value = null
+    }
+
+    fun resetAllProgress() {
+        if (_isAccountActionBusy.value) return
+        viewModelScope.launch {
+            _isAccountActionBusy.value = true
+            _accountStatusMessage.value = null
+            val res = repository.resetUserProgress(currentUserId, currentDisplayName)
+            if (res.isSuccess) {
+                WidgetStateStore.clear(appContext)
+                SumBreakWidgetProvider.updateAllWidgets(appContext)
+                LiveActivityManager.cancel(appContext)
+                hasLoadedAnyBoard = false
+                _accountStatusMessage.value = "All campaign stars, scores & streaks have been reset."
+            } else {
+                _accountStatusMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Failed to reset cloud progress."
+            }
+            _isAccountActionBusy.value = false
+        }
+    }
+
+    fun deleteAccountAndData(
+        context: Context,
+        credentialManager: CredentialManager,
+    ) {
+        if (_isAccountActionBusy.value) return
+        viewModelScope.launch {
+            _isAccountActionBusy.value = true
+            _accountStatusMessage.value = null
+            val res = repository.deleteUserAccountAndData(currentUserId)
+            res.onSuccess { outcome ->
+                withContext(NonCancellable) {
+                    runCatching {
+                        credentialManager.clearCredentialState(
+                            androidx.credentials.ClearCredentialStateRequest()
+                        )
+                    }
+                    Firebase.auth.signOut()
+                    delay(150L)
+                    clearLocalSessionArtifacts(context)
+                }
+                if (outcome is AccountDeletionOutcome.CloudDataClearedNeedsReauth) {
+                    _accountStatusMessage.value = "Cloud data deleted and signed out."
+                }
+            }.onFailure { err ->
+                _accountStatusMessage.value = err.localizedMessage ?: "Unable to delete account data."
+            }
+            _isAccountActionBusy.value = false
+        }
     }
 
     fun toggleSound() {
@@ -699,6 +843,12 @@ class SumBreakViewModel(
     fun toggleWorkerBadge() {
         viewModelScope.launch {
             settingsRepository.setShowWorkerBadge(!settings.value.showWorkerBadge)
+        }
+    }
+
+    fun setThemeOption(option: AppThemeOption) {
+        viewModelScope.launch {
+            settingsRepository.setThemeOption(option)
         }
     }
 
@@ -786,6 +936,7 @@ class SumBreakViewModel(
         timerJob?.cancel()
         solverJob?.cancel()
         autoPlayJob?.cancel()
+        deadEndCheckJob?.cancel()
     }
 
     private companion object {

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -68,6 +69,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.audio.SoundEffectsManager
 import com.example.auth.AuthScreen
 import com.example.auth.signOutUser
+import com.example.data.PlayerSettings
 import com.example.data.SettingsRepository
 import com.example.data.SumBreakRepository
 import com.example.engine.ReplicatedWorkerPool
@@ -77,12 +79,8 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.HowToPlayScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
-import com.example.ui.theme.ArcadeAbyss
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LocalSumBreakPalette
 import com.example.ui.theme.SumBreakTheme
-import com.example.ui.theme.TextMuted
 import com.example.viewmodel.SumBreakViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -118,8 +116,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingLaunchDestination = intent?.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION)
+        val settingsRepo = SettingsRepository(applicationContext)
         setContent {
-            SumBreakTheme {
+            val liveSettings by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
+                initialValue = PlayerSettings()
+            )
+            SumBreakTheme(themeOption = liveSettings.themeOption) {
                 AppNavigation(
                     pendingLaunchDestination = pendingLaunchDestination,
                     onConsumeLaunchDestination = { pendingLaunchDestination = null },
@@ -141,6 +143,7 @@ fun AppNavigation(
     onConsumeLaunchDestination: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val palette = LocalSumBreakPalette.current
     val isFirebaseReady = remember(context) {
         FirebaseApp.getApps(context).isNotEmpty()
     }
@@ -148,7 +151,7 @@ fun AppNavigation(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(ArcadeAbyss, ArcadeNavy)))
+                .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
@@ -160,13 +163,13 @@ fun AppNavigation(
             ) {
                 Text(
                     text = "Firebase Config Required",
-                    style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
-                    color = ElectricCyan,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.accent,
                 )
                 Text(
                     text = "This APK was built without app/google-services.json. Add your GOOGLE_SERVICES_JSON secret in GitHub Actions and re-run the build to enable Google Sign-In and cloud sync.",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary,
                 )
             }
         }
@@ -211,6 +214,7 @@ private fun AuthenticatedAppShell(
     onConsumeLaunchDestination: () -> Unit,
 ) {
     val context = LocalContext.current
+    val palette = LocalSumBreakPalette.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val soundManager = remember { SoundEffectsManager() }
@@ -241,6 +245,8 @@ private fun AuthenticatedAppShell(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val telemetry by viewModel.solverTelemetry.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val isAccountActionBusy by viewModel.isAccountActionBusy.collectAsStateWithLifecycle()
+    val accountStatusMessage by viewModel.accountStatusMessage.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -285,18 +291,19 @@ private fun AuthenticatedAppShell(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(ArcadeAbyss, ArcadeNavy))),
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom))),
     ) {
         val useNavRail = maxWidth >= 600.dp
 
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = palette.textPrimary,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showTopChrome && !useNavRail) {
                     NavigationBar(
-                        containerColor = ArcadeSlate,
-                        contentColor = ElectricCyan,
+                        containerColor = palette.navBar,
+                        contentColor = palette.accent,
                     ) {
                         TOP_TABS.forEach { tab ->
                             val selected = navBackStackEntry?.destination?.hierarchy?.any {
@@ -321,11 +328,11 @@ private fun AuthenticatedAppShell(
                                 },
                                 label = { Text(stringResource(id = tab.labelRes)) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ElectricCyan,
-                                    selectedTextColor = ElectricCyan,
-                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f),
-                                    unselectedIconColor = TextMuted,
-                                    unselectedTextColor = TextMuted,
+                                    selectedIconColor = palette.accent,
+                                    selectedTextColor = palette.accent,
+                                    indicatorColor = palette.accent.copy(alpha = 0.16f),
+                                    unselectedIconColor = palette.textMuted,
+                                    unselectedTextColor = palette.textMuted,
                                 ),
                             )
                         }
@@ -340,7 +347,7 @@ private fun AuthenticatedAppShell(
             ) {
                 if (showTopChrome && useNavRail) {
                     NavigationRail(
-                        containerColor = ArcadeSlate,
+                        containerColor = palette.navBar,
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -368,11 +375,11 @@ private fun AuthenticatedAppShell(
                                 },
                                 label = { Text(stringResource(id = tab.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ElectricCyan,
-                                    selectedTextColor = ElectricCyan,
-                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f),
-                                    unselectedIconColor = TextMuted,
-                                    unselectedTextColor = TextMuted,
+                                    selectedIconColor = palette.accent,
+                                    selectedTextColor = palette.accent,
+                                    indicatorColor = palette.accent.copy(alpha = 0.16f),
+                                    unselectedIconColor = palette.textMuted,
+                                    unselectedTextColor = palette.textMuted,
                                 ),
                             )
                         }
@@ -454,6 +461,10 @@ private fun AuthenticatedAppShell(
                                 SettingsScreen(
                                     settings = settings,
                                     userEmail = userEmail,
+                                    isAccountActionBusy = isAccountActionBusy,
+                                    accountStatusMessage = accountStatusMessage,
+                                    onDismissAccountStatus = viewModel::dismissAccountStatusMessage,
+                                    onSelectTheme = viewModel::setThemeOption,
                                     onToggleSound = viewModel::toggleSound,
                                     onToggleHaptics = viewModel::toggleHaptics,
                                     onToggleValidTargets = viewModel::toggleValidTargets,
@@ -461,8 +472,12 @@ private fun AuthenticatedAppShell(
                                     onSetLiveActivityEnabled = viewModel::setLiveActivityEnabled,
                                     onWorkerCountChanged = viewModel::setWorkerCount,
                                     onOpenHowToPlay = { navController.navigate(ROUTE_HOW_TO_PLAY) },
+                                    onResetAllProgress = viewModel::resetAllProgress,
+                                    onDeleteAccountAndData = {
+                                        viewModel.deleteAccountAndData(context, credentialManager)
+                                    },
                                     onSignOut = {
-                                        signOutUser(credentialManager, scope)
+                                        signOutUser(context, credentialManager, scope)
                                     },
                                 )
                             }
@@ -481,7 +496,9 @@ private fun AuthenticatedAppShell(
                                 onUndo = viewModel::undo,
                                 onRestart = viewModel::restartLevel,
                                 onRewindSolvable = viewModel::rewindToSolvableState,
+                                onDismissDeadEnd = viewModel::dismissDeadEndModal,
                                 onRequestHint = viewModel::requestHint,
+                                onApplyHint = viewModel::applyActiveHint,
                                 onRequestSolution = viewModel::requestFullSolution,
                                 onStepSolutionForward = viewModel::stepSolutionForward,
                                 onStepSolutionBackward = viewModel::stepSolutionBackward,

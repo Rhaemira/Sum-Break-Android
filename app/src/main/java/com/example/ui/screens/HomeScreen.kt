@@ -60,17 +60,7 @@ import com.example.data.UserStats
 import com.example.engine.Difficulty
 import com.example.engine.LevelCatalog
 import com.example.engine.LevelDefinition
-import com.example.ui.theme.ArcadeAbyss
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeOutline
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.CoralPulse
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldMint
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletPrism
-import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.LocalSumBreakPalette
 import com.example.viewmodel.UiState
 
 @Composable
@@ -84,6 +74,7 @@ fun HomeScreen(
     onOpenHowToPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     var selectedWorld by remember { mutableIntStateOf(1) }
     val todayKey = remember { SumBreakRepository.todayDateKey() }
 
@@ -101,10 +92,10 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 840.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Header + Hero Card
+        // Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -115,23 +106,24 @@ fun HomeScreen(
                     Text(
                         text = "Sum Break",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
+                        color = palette.textPrimary,
                     )
                     Text(
                         text = "Welcome back, ${displayName?.substringBefore(' ') ?: "Solver"}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = palette.textSecondary,
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = ArcadeSlate,
-                        border = BorderStroke(1.dp, WarmAmber.copy(alpha = 0.4f)),
+                        color = palette.surface,
+                        contentColor = palette.secondary,
+                        border = BorderStroke(1.dp, palette.outline),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -141,13 +133,13 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
-                                tint = WarmAmber,
+                                tint = palette.secondary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
                                 text = "$totalStarsEarned / ${LevelCatalog.levels.size * 3}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = WarmAmber,
+                                color = palette.secondary,
                             )
                         }
                     }
@@ -156,7 +148,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.HelpOutline,
                             contentDescription = "How to play",
-                            tint = ElectricCyan,
+                            tint = palette.accent,
                         )
                     }
                 }
@@ -166,12 +158,13 @@ fun HomeScreen(
         // Daily Challenge Featured Card
         item {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ArcadeSlate,
+                shape = RoundedCornerShape(26.dp),
+                color = palette.surface,
+                contentColor = Color.White,
                 border = BorderStroke(
                     1.dp,
-                    if (todayCompleted != null) EmeraldMint.copy(alpha = 0.55f)
-                    else ElectricCyan.copy(alpha = 0.45f),
+                    if (todayCompleted != null) palette.success.copy(alpha = 0.65f)
+                    else palette.outline,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -182,24 +175,21 @@ fun HomeScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .matchParentSize()
-                            .clip(RoundedCornerShape(24.dp)),
+                            .clip(RoundedCornerShape(26.dp)),
                     )
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(
-                                        ArcadeAbyss.copy(alpha = 0.94f),
-                                        ArcadeNavy.copy(alpha = 0.78f),
-                                    )
+                                    listOf(palette.heroOverlayStart, palette.heroOverlayEnd)
                                 )
                             )
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -214,13 +204,13 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.CalendarToday,
                                     contentDescription = null,
-                                    tint = ElectricCyan,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = Color(0xFF7DD3FC),
+                                    modifier = Modifier.size(15.dp),
                                 )
                                 Text(
                                     text = "DAILY CHALLENGE • $todayKey",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ElectricCyan,
+                                    color = Color(0xFF7DD3FC),
                                 )
                             }
                             Text(
@@ -234,7 +224,8 @@ fun HomeScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = WarmAmber.copy(alpha = 0.18f),
+                                    color = Color(0x33FBBF24),
+                                    contentColor = Color(0xFFFBBF24),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -244,13 +235,13 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.LocalFireDepartment,
                                             contentDescription = null,
-                                            tint = WarmAmber,
+                                            tint = Color(0xFFFBBF24),
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Text(
                                             text = "${stats?.dailyStreak ?: 0L}d streak",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = WarmAmber,
+                                            color = Color(0xFFFBBF24),
                                         )
                                     }
                                 }
@@ -262,13 +253,13 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = EmeraldMint,
+                                            tint = Color(0xFF34D399),
                                             modifier = Modifier.size(15.dp),
                                         )
                                         Text(
                                             text = "Cleared (${todayCompleted.score} pts)",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = EmeraldMint,
+                                            color = Color(0xFF34D399),
                                         )
                                     }
                                 }
@@ -279,8 +270,8 @@ fun HomeScreen(
                             onClick = onPlayDailyChallenge,
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (todayCompleted != null) EmeraldMint else ElectricCyan,
-                                contentColor = Color(0xFF041C24),
+                                containerColor = if (todayCompleted != null) palette.success else palette.accent,
+                                contentColor = palette.onAccent,
                             ),
                             modifier = Modifier
                                 .height(48.dp)
@@ -303,16 +294,17 @@ fun HomeScreen(
         if (levelProgressState is UiState.Error) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CoralPulse.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, CoralPulse.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.danger.copy(alpha = 0.14f),
+                    contentColor = palette.danger,
+                    border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = levelProgressState.message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = CoralPulse,
-                        modifier = Modifier.padding(12.dp),
+                        color = palette.danger,
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             }
@@ -324,6 +316,7 @@ fun HomeScreen(
                 Text(
                     text = "Campaign Worlds",
                     style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
                 )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -335,17 +328,18 @@ fun HomeScreen(
                             .count { progressMap.containsKey(it.id) }
                         Surface(
                             onClick = { selectedWorld = world.index },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (isSelected) ElectricCyan.copy(alpha = 0.16f) else ArcadeSlate,
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSelected) palette.surfaceElevated else palette.surface,
+                            contentColor = palette.textPrimary,
                             border = BorderStroke(
-                                1.5.dp,
-                                if (isSelected) ElectricCyan else ArcadeOutline.copy(alpha = 0.5f),
+                                if (isSelected) 1.75.dp else 1.dp,
+                                if (isSelected) palette.accent else palette.outline,
                             ),
-                            modifier = Modifier.width(175.dp),
+                            modifier = Modifier.width(180.dp),
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -355,24 +349,25 @@ fun HomeScreen(
                                     Text(
                                         text = "WORLD ${world.index}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSelected) ElectricCyan else TextMuted,
+                                        color = if (isSelected) palette.accent else palette.textMuted,
                                     )
                                     Text(
                                         text = "$worldCleared/6",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (worldCleared == 6) EmeraldMint else TextSecondary,
+                                        color = if (worldCleared == 6) palette.success else palette.textSecondary,
                                     )
                                 }
                                 Text(
                                     text = world.name,
                                     style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = world.badgeText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = WarmAmber,
+                                    color = palette.secondary,
                                 )
                             }
                         }
@@ -387,11 +382,11 @@ fun HomeScreen(
             Text(
                 text = worldInfo.subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
+                color = palette.textSecondary,
             )
         }
 
-        // Level Cards (2-column pairs for clean adaptive grid without nested scrollables)
+        // Level Cards (2-column pairs)
         val rows = worldLevels.chunked(2)
         items(rows) { pair ->
             Row(
@@ -425,21 +420,23 @@ private fun LevelCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     val diffColor = when (level.difficulty) {
-        Difficulty.TUTORIAL -> ElectricCyan
-        Difficulty.TACTICAL -> EmeraldMint
-        Difficulty.CHALLENGING -> WarmAmber
-        Difficulty.MASTER -> CoralPulse
+        Difficulty.TUTORIAL -> palette.accent
+        Difficulty.TACTICAL -> palette.success
+        Difficulty.CHALLENGING -> palette.secondary
+        Difficulty.MASTER -> palette.danger
     }
     val hasWildcard = level.initialCells.any { it == com.example.engine.BoardState.WILDCARD_X2 }
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = ArcadeSlate,
+        color = palette.surface,
+        contentColor = palette.textPrimary,
         border = BorderStroke(
             1.dp,
-            if (progress != null) EmeraldMint.copy(alpha = 0.45f) else ArcadeOutline.copy(alpha = 0.55f),
+            if (progress != null) palette.success.copy(alpha = 0.5f) else palette.outline,
         ),
         modifier = modifier,
     ) {
@@ -454,7 +451,8 @@ private fun LevelCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = diffColor.copy(alpha = 0.16f),
+                    color = diffColor.copy(alpha = 0.14f),
+                    contentColor = diffColor,
                 ) {
                     Text(
                         text = "#${level.levelNumber}",
@@ -468,24 +466,26 @@ private fun LevelCard(
                     if (hasWildcard) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = VioletPrism.copy(alpha = 0.2f),
+                            color = palette.violet.copy(alpha = 0.18f),
+                            contentColor = palette.violet,
                         ) {
                             Text(
                                 text = "×2",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VioletPrism,
+                                color = palette.violet,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                             )
                         }
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = ArcadeNavy,
+                        color = palette.surfaceSubtle,
+                        contentColor = palette.textSecondary,
                     ) {
                         Text(
                             text = "${level.rows}×${level.cols}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
+                            color = palette.textSecondary,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                         )
                     }
@@ -495,6 +495,7 @@ private fun LevelCard(
             Text(
                 text = level.title,
                 style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -510,7 +511,7 @@ private fun LevelCard(
                         Icon(
                             imageVector = if (i <= stars) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                             contentDescription = null,
-                            tint = if (i <= stars) WarmAmber else TextMuted,
+                            tint = if (i <= stars) palette.secondary else palette.textMuted,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -519,13 +520,13 @@ private fun LevelCard(
                     Text(
                         text = "${progress.bestScore}p",
                         style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldMint,
+                        color = palette.success,
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Bolt,
                         contentDescription = null,
-                        tint = ElectricCyan,
+                        tint = palette.accent,
                         modifier = Modifier.size(16.dp),
                     )
                 }

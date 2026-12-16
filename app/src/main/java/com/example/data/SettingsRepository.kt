@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.engine.SolverTelemetry
+import com.example.ui.theme.AppThemeOption
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -20,6 +22,7 @@ data class PlayerSettings(
     val showWorkerBadge: Boolean = true,
     val liveActivityEnabled: Boolean = true,
     val workerCount: Int = SolverTelemetry.defaultWorkerCount(),
+    val themeOption: AppThemeOption = AppThemeOption.OBSIDIAN,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -30,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_WORKER_BADGE = booleanPreferencesKey("show_worker_badge")
         val LIVE_ACTIVITY_ENABLED = booleanPreferencesKey("live_activity_enabled")
         val WORKER_COUNT = intPreferencesKey("worker_count")
+        val APP_THEME = stringPreferencesKey("app_theme")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.settingsDataStore.data.map { prefs ->
@@ -40,6 +44,7 @@ class SettingsRepository(private val context: Context) {
             showWorkerBadge = prefs[Keys.SHOW_WORKER_BADGE] ?: true,
             liveActivityEnabled = prefs[Keys.LIVE_ACTIVITY_ENABLED] ?: true,
             workerCount = (prefs[Keys.WORKER_COUNT] ?: SolverTelemetry.defaultWorkerCount()).coerceIn(1, 8),
+            themeOption = AppThemeOption.fromId(prefs[Keys.APP_THEME]),
         )
     }
 
@@ -65,5 +70,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setWorkerCount(count: Int) {
         context.settingsDataStore.edit { it[Keys.WORKER_COUNT] = count.coerceIn(1, 8) }
+    }
+
+    suspend fun setThemeOption(option: AppThemeOption) {
+        context.settingsDataStore.edit { it[Keys.APP_THEME] = option.id }
     }
 }

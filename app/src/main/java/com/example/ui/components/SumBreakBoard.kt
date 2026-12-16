@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -36,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,14 +58,8 @@ import androidx.compose.ui.zIndex
 import com.example.engine.BoardState
 import com.example.engine.CellPos
 import com.example.engine.Move
-import com.example.ui.theme.ArcadeAbyss
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeOutline
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.LocalSumBreakPalette
 import com.example.ui.theme.SpaceGroteskFamily
-import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.tilePaletteFor
 import com.example.viewmodel.MergeFeedbackEvent
 import kotlin.math.PI
@@ -94,17 +88,19 @@ fun SumBreakBoard(
     onCellTap: (CellPos) -> Unit,
     onDragMerge: (CellPos, CellPos) -> Boolean,
     onTilePickSound: () -> Unit,
+    onTileHoverSnapSound: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
     val infiniteTransition = rememberInfiniteTransition(label = "board_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
+        initialValue = 0.50f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(750, easing = FastOutSlowInEasing),
+            animation = tween(720, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "pulse_alpha",
@@ -113,17 +109,26 @@ fun SumBreakBoard(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
+            animation = tween(900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "arrow_phase",
+    )
+    val hintFloatOffset by infiniteTransition.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(820, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hint_float",
     )
 
     // Particle burst animation state
     val burstProgress = remember { Animatable(1f) }
     var burstCenterCell by remember { mutableStateOf<CellPos?>(null) }
     var burstParticles by remember { mutableStateOf<List<SparkParticle>>(emptyList()) }
-    var burstColor by remember { mutableStateOf(ElectricCyan) }
+    var burstColor by remember { mutableStateOf(palette.accent) }
     var lastPopupText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(mergeFeedback?.id) {
@@ -136,32 +141,38 @@ fun SumBreakBoard(
             if (fb.combo >= 2) append("  ${fb.combo}×")
         }
         val rng = Random(fb.id * 9973L)
-        burstParticles = List(18) { idx ->
+        burstParticles = List(22) { idx ->
             SparkParticle(
-                angle = (idx / 18f) * (2f * PI.toFloat()) + rng.nextFloat() * 0.28f,
-                speed = 0.55f + rng.nextFloat() * 0.75f,
+                angle = (idx / 22f) * (2f * PI.toFloat()) + rng.nextFloat() * 0.25f,
+                speed = 0.55f + rng.nextFloat() * 0.8f,
                 radius = 3.5f + rng.nextFloat() * 4.5f,
-                color = if (idx % 3 == 0) WarmAmber else pal.borderColor,
+                color = if (idx % 3 == 0) palette.secondary else pal.borderColor,
             )
         }
         burstProgress.snapTo(0f)
         burstProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 540, easing = FastOutSlowInEasing),
         )
     }
 
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(board.cols.toFloat() / board.rows.toFloat())
-            .clip(RoundedCornerShape(26.dp))
+            .shadow(
+                elevation = if (palette.isLight) 10.dp else 18.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = palette.accent.copy(alpha = 0.14f),
+                spotColor = Color.Black.copy(alpha = 0.35f),
+            )
+            .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(ArcadeNavy, Color(0xFF0C1327))
+                    listOf(palette.boardSurfaceTop, palette.boardSurfaceBottom)
                 )
             )
-            .border(1.5.dp, ArcadeOutline.copy(alpha = 0.7f), RoundedCornerShape(26.dp))
-            .padding(10.dp)
+            .border(1.dp, palette.outline.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
+            .padding(11.dp)
             .testTag("sum_break_board"),
     ) {
         val boardWidthPx = with(density) { maxWidth.toPx() }
@@ -182,7 +193,7 @@ fun SumBreakBoard(
         }
 
         fun resolveDragTarget(source: CellPos, offset: Offset): CellPos? {
-            val threshold = minOf(cellWidthPx, cellHeightPx) * 0.28f
+            val threshold = minOf(cellWidthPx, cellHeightPx) * 0.25f
             val candidate = when {
                 abs(offset.x) > abs(offset.y) && abs(offset.x) > threshold ->
                     CellPos(source.row, source.col + if (offset.x > 0) 1 else -1)
@@ -228,7 +239,6 @@ fun SumBreakBoard(
                             val source = dragSource ?: return@detectDragGestures
                             change.consume()
                             val nextOffset = dragOffset + dragAmount
-                            // Clamp drag excursion to ~1.25 cells so visual feedback stays crisp
                             val maxX = cellWidthPx * 1.15f
                             val maxY = cellHeightPx * 1.15f
                             dragOffset = Offset(
@@ -236,8 +246,11 @@ fun SumBreakBoard(
                                 y = nextOffset.y.coerceIn(-maxY, maxY),
                             )
                             val newTarget = resolveDragTarget(source, dragOffset)
-                            if (newTarget != dragHoveredTarget && newTarget != null && hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (newTarget != dragHoveredTarget && newTarget != null) {
+                                onTileHoverSnapSound()
+                                if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
                             }
                             dragHoveredTarget = newTarget
                         },
@@ -264,7 +277,7 @@ fun SumBreakBoard(
                     )
                 },
         ) {
-            // 1. Background socket layer (permanent voids & occupied sockets)
+            // 1. Recessed Socket Grid
             for (r in 0 until board.rows) {
                 for (c in 0 until board.cols) {
                     val leftDp = with(density) { (c * cellWidthPx + gapPx / 2f).toDp() }
@@ -277,16 +290,15 @@ fun SumBreakBoard(
                         modifier = Modifier
                             .offset(x = leftDp, y = topDp)
                             .size(width = wDp, height = hDp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(15.dp))
                             .background(
-                                if (isEmpty) ArcadeAbyss.copy(alpha = 0.72f)
-                                else ArcadeSlate.copy(alpha = 0.45f)
+                                if (isEmpty) palette.emptySocket.copy(alpha = 0.78f)
+                                else palette.occupiedSocket.copy(alpha = 0.55f)
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (isEmpty) ArcadeOutline.copy(alpha = 0.25f)
-                                else ArcadeOutline.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(14.dp),
+                                color = palette.socketBorder.copy(alpha = if (isEmpty) 0.35f else 0.5f),
+                                shape = RoundedCornerShape(15.dp),
                             ),
                     )
                 }
@@ -323,6 +335,9 @@ fun SumBreakBoard(
                         isHintTarget = isHintTarget,
                         pulseAlpha = pulseAlpha,
                         isBurstTarget = burstCenterCell == pos && burstProgress.value < 0.99f,
+                        accentColor = palette.accent,
+                        hintColor = palette.secondary,
+                        successColor = palette.success,
                         modifier = Modifier
                             .zIndex(
                                 when {
@@ -344,30 +359,36 @@ fun SumBreakBoard(
                 }
             }
 
-            // 3. Canvas overlay for Drag Energy Tether, Hint Arrow, and Particle Bursts
+            // 3. Canvas Overlay: Drag Tether, Luminous Hint Arrow, Shockwaves & Sparks
             Canvas(modifier = Modifier.fillMaxSize().zIndex(25f)) {
-                // Dragging tether line
                 val src = dragSource
                 val tgt = dragHoveredTarget
                 if (src != null && tgt != null) {
                     val p1 = cellCenter(src) + dragOffset * 0.35f
                     val p2 = cellCenter(tgt)
                     drawLine(
-                        color = EmeraldMint.copy(alpha = 0.85f),
+                        color = palette.success.copy(alpha = 0.35f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = 18f,
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = palette.success.copy(alpha = 0.92f),
                         start = p1,
                         end = p2,
                         strokeWidth = 7f,
                         cap = StrokeCap.Round,
                     )
                     drawCircle(
-                        color = EmeraldMint.copy(alpha = 0.32f),
-                        radius = minOf(cellWidthPx, cellHeightPx) * 0.44f,
+                        color = palette.success.copy(alpha = 0.4f),
+                        radius = minOf(cellWidthPx, cellHeightPx) * 0.45f,
                         center = p2,
                         style = Stroke(width = 5f),
                     )
                 }
 
-                // Hint / Solution directional arrow
+                // Luminous Hint / Solution directional arrow
                 if (activeHint != null) {
                     val start = cellCenter(activeHint.from)
                     val end = cellCenter(activeHint.to)
@@ -376,42 +397,65 @@ fun SumBreakBoard(
                     val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
                     val ux = dx / len
                     val uy = dy / len
-                    val tip = Offset(end.x - ux * (cellWidthPx * 0.14f), end.y - uy * (cellHeightPx * 0.14f))
-                    val tail = Offset(start.x + ux * (cellWidthPx * 0.12f), start.y + uy * (cellHeightPx * 0.12f))
+                    val tip = Offset(end.x - ux * (cellWidthPx * 0.13f), end.y - uy * (cellHeightPx * 0.13f))
+                    val tail = Offset(start.x + ux * (cellWidthPx * 0.10f), start.y + uy * (cellHeightPx * 0.10f))
 
+                    // Soft outer glow under arrow
                     drawLine(
-                        color = WarmAmber.copy(alpha = 0.92f),
+                        color = palette.secondary.copy(alpha = 0.34f * pulseAlpha),
+                        start = tail,
+                        end = tip,
+                        strokeWidth = 22f,
+                        cap = StrokeCap.Round,
+                    )
+                    // Animated flowing dashed beam
+                    drawLine(
+                        color = palette.secondary,
                         start = tail,
                         end = tip,
                         strokeWidth = 9f,
                         cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f), phase = -arrowPhase * 30f),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 12f), phase = -arrowPhase * 32f),
+                    )
+                    drawCircle(
+                        color = palette.secondary,
+                        radius = 7f,
+                        center = tail,
                     )
 
                     val perpX = -uy
                     val perpY = ux
-                    val headSize = 18f
+                    val headSize = 20f
                     val arrowPath = Path().apply {
                         moveTo(tip.x, tip.y)
-                        lineTo(tip.x - ux * headSize + perpX * (headSize * 0.65f), tip.y - uy * headSize + perpY * (headSize * 0.65f))
-                        lineTo(tip.x - ux * headSize - perpX * (headSize * 0.65f), tip.y - uy * headSize - perpY * (headSize * 0.65f))
+                        lineTo(tip.x - ux * headSize + perpX * (headSize * 0.68f), tip.y - uy * headSize + perpY * (headSize * 0.68f))
+                        lineTo(tip.x - ux * headSize - perpX * (headSize * 0.68f), tip.y - uy * headSize - perpY * (headSize * 0.68f))
                         close()
                     }
-                    drawPath(path = arrowPath, color = WarmAmber)
+                    drawPath(path = arrowPath, color = palette.secondary)
                 }
 
-                // Merge shockwave & particle sparks
+                // Double Shockwave & Particle Sparks
                 val bCell = burstCenterCell
                 val p = burstProgress.value
                 if (bCell != null && p < 1f) {
                     val center = cellCenter(bCell)
-                    val maxRadius = minOf(cellWidthPx, cellHeightPx) * 0.85f
+                    val maxRadius = minOf(cellWidthPx, cellHeightPx) * 0.92f
                     drawCircle(
                         color = burstColor.copy(alpha = (1f - p) * 0.65f),
-                        radius = maxRadius * (0.25f + p * 0.85f),
+                        radius = maxRadius * (0.24f + p * 0.85f),
                         center = center,
                         style = Stroke(width = (1f - p) * 8f),
                     )
+                    if (p > 0.12f) {
+                        val p2 = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = Color.White.copy(alpha = (1f - p2) * 0.45f),
+                            radius = maxRadius * (0.18f + p2 * 0.62f),
+                            center = center,
+                            style = Stroke(width = (1f - p2) * 4f),
+                        )
+                    }
                     for (spark in burstParticles) {
                         val dist = maxRadius * spark.speed * p
                         val sx = center.x + cos(spark.angle) * dist
@@ -425,29 +469,41 @@ fun SumBreakBoard(
                 }
             }
 
-            // 4. Live Merge Result Preview Pill when hovering a valid drop target
-            if (dragSource != null && dragHoveredTarget != null) {
-                val src = dragSource!!
-                val tgt = dragHoveredTarget!!
-                val result = board.mergedResult(board.get(src), board.get(tgt))
+            // 4. Live Merge Result Preview Pill (during drag OR active Hint/Solution step)
+            val previewMoveTarget = when {
+                dragSource != null && dragHoveredTarget != null -> {
+                    val s = dragSource!!
+                    val t = dragHoveredTarget!!
+                    Triple(t, board.mergedResult(board.get(s), board.get(t)), palette.success)
+                }
+                activeHint != null -> {
+                    Triple(activeHint.to, activeHint.resultValue, palette.secondary)
+                }
+                else -> null
+            }
+            if (previewMoveTarget != null) {
+                val (tgt, result, pillColor) = previewMoveTarget
                 val previewPos = cellCenter(tgt)
+                val floatY = if (dragHoveredTarget == null) hintFloatOffset else 0f
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = EmeraldMint,
+                    color = pillColor,
+                    contentColor = Color(0xFF0A0E17),
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .zIndex(30f)
                         .offset {
                             IntOffset(
-                                (previewPos.x - 36f).roundToInt(),
-                                (previewPos.y - cellHeightPx * 0.62f).roundToInt().coerceAtLeast(4),
+                                (previewPos.x - 42f).roundToInt(),
+                                (previewPos.y - cellHeightPx * 0.58f + floatY).roundToInt().coerceAtLeast(2),
                             )
                         },
                 ) {
                     Text(
                         text = "→ $result",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF042419),
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0A0E17),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -459,20 +515,27 @@ fun SumBreakBoard(
             val popup = lastPopupText
             if (bCell != null && popup != null && p < 0.96f) {
                 val center = cellCenter(bCell)
-                Text(
-                    text = popup,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = WarmAmber,
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xCC090D1A),
+                    contentColor = Color(0xFFFBBF24),
                     modifier = Modifier
                         .zIndex(31f)
                         .offset {
                             IntOffset(
-                                (center.x - 45f).roundToInt(),
-                                (center.y - 24f - p * 68f).roundToInt(),
+                                (center.x - 48f).roundToInt(),
+                                (center.y - 26f - p * 72f).roundToInt(),
                             )
                         }
-                        .graphicsLayer { alpha = (1f - p * 0.9f).coerceIn(0f, 1f) },
-                )
+                        .graphicsLayer { alpha = (1f - p * 0.85f).coerceIn(0f, 1f) },
+                ) {
+                    Text(
+                        text = popup,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFFBBF24),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
     }
@@ -490,6 +553,9 @@ private fun SumBreakTileView(
     isHintTarget: Boolean,
     pulseAlpha: Float,
     isBurstTarget: Boolean,
+    accentColor: Color,
+    hintColor: Color,
+    successColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val isWildcard = value == BoardState.WILDCARD_X2
@@ -498,7 +564,7 @@ private fun SumBreakTileView(
     val popScale = remember { Animatable(1f) }
     LaunchedEffect(value, isBurstTarget) {
         if (isBurstTarget) {
-            popScale.snapTo(1.22f)
+            popScale.snapTo(1.24f)
             popScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
@@ -509,19 +575,29 @@ private fun SumBreakTileView(
         }
     }
 
-    val targetScale = when {
-        isDragging -> 1.12f
-        isHoveredTarget -> 1.07f
-        isSelected -> 1.05f
-        else -> 1f
-    } * popScale.value
+    val stateScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.13f
+            isHoveredTarget -> 1.07f
+            isSelected -> 1.06f
+            isHintSource || isHintTarget -> 1.03f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "tile_scale",
+    )
+
+    val combinedScale = stateScale * popScale.value
 
     val borderColor = when {
-        isHoveredTarget -> EmeraldMint
-        isHintSource || isHintTarget -> WarmAmber.copy(alpha = pulseAlpha)
+        isHoveredTarget -> successColor
+        isHintSource || isHintTarget -> hintColor.copy(alpha = pulseAlpha)
         isSelected -> Color.White
-        isValidTarget -> ElectricCyan.copy(alpha = pulseAlpha)
-        else -> palette.borderColor.copy(alpha = 0.65f)
+        isValidTarget -> accentColor.copy(alpha = pulseAlpha)
+        else -> palette.borderColor.copy(alpha = 0.72f)
     }
 
     val borderWidth = when {
@@ -540,16 +616,16 @@ private fun SumBreakTileView(
         else -> 32.sp
     }
 
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(16.dp)
 
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = targetScale
-                scaleY = targetScale
+                scaleX = combinedScale
+                scaleY = combinedScale
             }
             .shadow(
-                elevation = if (isDragging) 14.dp else 5.dp,
+                elevation = if (isDragging) 16.dp else 6.dp,
                 shape = shape,
                 ambientColor = palette.glowColor,
                 spotColor = palette.glowColor,
@@ -563,7 +639,6 @@ private fun SumBreakTileView(
             .border(borderWidth, borderColor, shape),
         contentAlignment = Alignment.Center,
     ) {
-        // Subtle glossy upper highlight strip for tactile 3D ceramic block feel
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -573,7 +648,7 @@ private fun SumBreakTileView(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.16f))
+                    .background(Color.White.copy(alpha = 0.20f))
                     .size(width = 48.dp, height = 4.dp),
             )
         }
@@ -591,7 +666,7 @@ private fun SumBreakTileView(
                     text = "WILD",
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 9.sp,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = Color.White.copy(alpha = 0.92f),
                 )
             }
         }

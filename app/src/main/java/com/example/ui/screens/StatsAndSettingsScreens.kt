@@ -7,8 +7,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -39,7 +44,10 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,13 +56,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +75,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DailyCompletion
@@ -72,19 +84,10 @@ import com.example.data.PlayerSettings
 import com.example.data.UserStats
 import com.example.engine.LevelCatalog
 import com.example.live.LiveActivityManager
-import com.example.ui.theme.ArcadeAbyss
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeOutline
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.CoralPulse
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldMint
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletPrism
-import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.AppThemeOption
+import com.example.ui.theme.LocalSumBreakPalette
+import com.example.ui.theme.paletteForTheme
 import com.example.viewmodel.UiState
-import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
@@ -93,6 +96,7 @@ fun StatsScreen(
     dailyCompletionsState: UiState<Map<String, DailyCompletion>>,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     val stats = (userStatsState as? UiState.Success)?.data
     val progressMap = (levelProgressState as? UiState.Success)?.data ?: emptyMap()
     val dailyList = ((dailyCompletionsState as? UiState.Success)?.data?.values?.toList() ?: emptyList())
@@ -107,24 +111,29 @@ fun StatsScreen(
             .fillMaxSize()
             .widthIn(max = 720.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Player Statistics", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "Player Statistics",
+            style = MaterialTheme.typography.headlineMedium,
+            color = palette.textPrimary,
+        )
 
         if (userStatsState is UiState.Loading) {
             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = ElectricCyan)
+                CircularProgressIndicator(color = palette.accent)
             }
         } else if (userStatsState is UiState.Error) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = CoralPulse.copy(alpha = 0.16f),
+                color = palette.danger.copy(alpha = 0.14f),
+                contentColor = palette.danger,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = userStatsState.message,
-                    color = CoralPulse,
+                    color = palette.danger,
                     modifier = Modifier.padding(14.dp),
                 )
             }
@@ -133,8 +142,9 @@ fun StatsScreen(
         // Mastery Progress Card
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = ArcadeSlate,
-            border = BorderStroke(1.dp, WarmAmber.copy(alpha = 0.4f)),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -146,11 +156,15 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Campaign Star Mastery", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Campaign Star Mastery",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                    )
                     Text(
                         text = "$totalStars / $maxStars ★",
                         style = MaterialTheme.typography.labelLarge,
-                        color = WarmAmber,
+                        color = palette.secondary,
                     )
                 }
                 LinearProgressIndicator(
@@ -159,13 +173,13 @@ fun StatsScreen(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(99.dp)),
-                    color = WarmAmber,
-                    trackColor = ArcadeNavy,
+                    color = palette.secondary,
+                    trackColor = palette.surfaceSubtle,
                 )
                 Text(
                     text = "${progressMap.size}/${LevelCatalog.levels.size} campaign boards cleared • $cleanClears without full solution",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                 )
             }
         }
@@ -179,14 +193,14 @@ fun StatsScreen(
                 icon = Icons.Rounded.EmojiEvents,
                 label = "Total Score",
                 value = (stats?.totalScore ?: 0L).toString(),
-                tint = WarmAmber,
+                tint = palette.secondary,
                 modifier = Modifier.weight(1f),
             )
             StatTileCard(
                 icon = Icons.Rounded.MergeType,
                 label = "Total Merges",
                 value = (stats?.totalMerges ?: 0L).toString(),
-                tint = ElectricCyan,
+                tint = palette.accent,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -198,65 +212,73 @@ fun StatsScreen(
                 icon = Icons.Rounded.LocalFireDepartment,
                 label = "Daily Streak",
                 value = "${stats?.dailyStreak ?: 0L} days",
-                tint = CoralPulse,
+                tint = palette.danger,
                 modifier = Modifier.weight(1f),
             )
             StatTileCard(
                 icon = Icons.Rounded.Star,
                 label = "Worker Hints",
                 value = (stats?.hintsUsed ?: 0L).toString(),
-                tint = VioletPrism,
+                tint = palette.violet,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        // Daily Completions History
-        Text("Recent Daily Challenges", style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = "Recent Daily Challenges",
+            style = MaterialTheme.typography.titleLarge,
+            color = palette.textPrimary,
+        )
+
         if (dailyList.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = ArcadeSlate,
+                shape = RoundedCornerShape(20.dp),
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.outline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = TextMuted, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(30.dp))
                     Text(
                         text = "No daily challenges cleared yet — tackle today's 5×5 grid from Worlds!",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = palette.textSecondary,
                     )
                 }
             }
         } else {
             dailyList.take(10).forEach { daily ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ArcadeSlate,
+                    shape = RoundedCornerShape(18.dp),
+                    color = palette.surface,
+                    contentColor = palette.textPrimary,
+                    border = BorderStroke(1.dp, palette.outline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text(daily.dateKey, style = MaterialTheme.typography.titleMedium)
+                            Text(daily.dateKey, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                             Text(
                                 "${daily.moves} moves • ${daily.timeSec}s",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
+                                color = palette.textSecondary,
                             )
                         }
                         Text(
                             text = "${daily.score} pts • ${daily.stars}★",
                             style = MaterialTheme.typography.labelLarge,
-                            color = EmeraldMint,
+                            color = palette.success,
                         )
                     }
                 }
@@ -273,10 +295,12 @@ private fun StatTileCard(
     tint: Color,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = ArcadeSlate,
-        border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.5f)),
+        color = palette.surface,
+        contentColor = palette.textPrimary,
+        border = BorderStroke(1.dp, palette.outline),
         modifier = modifier,
     ) {
         Column(
@@ -284,8 +308,8 @@ private fun StatTileCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = Color.White)
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
         }
     }
 }
@@ -294,6 +318,10 @@ private fun StatTileCard(
 fun SettingsScreen(
     settings: PlayerSettings,
     userEmail: String?,
+    isAccountActionBusy: Boolean,
+    accountStatusMessage: String?,
+    onDismissAccountStatus: () -> Unit,
+    onSelectTheme: (AppThemeOption) -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleValidTargets: () -> Unit,
@@ -301,10 +329,16 @@ fun SettingsScreen(
     onSetLiveActivityEnabled: (Boolean) -> Unit,
     onWorkerCountChanged: (Int) -> Unit,
     onOpenHowToPlay: () -> Unit,
+    onResetAllProgress: () -> Unit,
+    onDeleteAccountAndData: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     val context = LocalContext.current
+    var showResetConfirm by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -316,14 +350,130 @@ fun SettingsScreen(
             .fillMaxSize()
             .widthIn(max = 640.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "Settings",
+            style = MaterialTheme.typography.headlineMedium,
+            color = palette.textPrimary,
+        )
 
+        AnimatedVisibility(visible = accountStatusMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.accent.copy(alpha = 0.14f),
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = accountStatusMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismissAccountStatus) {
+                        Text("OK", color = palette.accent)
+                    }
+                }
+            }
+        }
+
+        // Appearance & Theme Picker
+        SectionHeader("Appearance & Theme")
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Text("Studio Theme", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                }
+
+                AppThemeOption.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        pair.forEach { option ->
+                            val selected = settings.themeOption == option
+                            val preview = remember(option) { paletteForTheme(option) }
+                            Surface(
+                                onClick = { onSelectTheme(option) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceSubtle,
+                                contentColor = palette.textPrimary,
+                                border = BorderStroke(
+                                    if (selected) 1.75.dp else 1.dp,
+                                    if (selected) palette.accent else palette.outline.copy(alpha = 0.65f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("theme_option_${option.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(preview.bgTop, preview.accent)))
+                                            .border(1.dp, palette.outline, CircleShape),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = option.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = option.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Gameplay & Audio
+        SectionHeader("Audio & Gameplay")
         SettingsToggleRow(
             title = "Sound Effects",
-            subtitle = "Synthesized musical chimes, combo pitches & victory fanfare",
+            subtitle = "Warm marimba & glass chimes with combo harmonies",
             checked = settings.soundEnabled,
             onToggle = onToggleSound,
         )
@@ -368,8 +518,9 @@ fun SettingsScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = ElectricCyan.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                color = palette.accent.copy(alpha = 0.12f),
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -379,13 +530,13 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ElectricCyan)
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = palette.accent)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Promote Live Updates", style = MaterialTheme.typography.titleSmall)
+                        Text("Promote Live Updates", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
                         Text(
                             text = "Allow promoted status-bar chips in Android Settings",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = palette.textSecondary,
                         )
                     }
                     OutlinedButton(
@@ -405,21 +556,24 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.height(48.dp),
                     ) {
-                        Text("Enable")
+                        Text("Enable", color = palette.accent)
                     }
                 }
             }
         }
 
+        // Replicated Workers Count (Clean Segmented Pills)
+        SectionHeader("Solver Engine")
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = ArcadeSlate,
-            border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(22.dp),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -430,78 +584,209 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = ElectricCyan)
-                        Text("Replicated Workers Pool", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = palette.accent)
+                        Text("Replicated Workers Pool", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     }
                     Text(
                         text = "${settings.workerCount} workers",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ElectricCyan,
+                        color = palette.accent,
                     )
                 }
                 Text(
-                    text = "Number of explicit parallel coroutine workers competing on the shared search queue for hints and full solutions.",
+                    text = "Explicit parallel coroutine workers competing on the shared search queue for hints and full solutions.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                 )
-                Slider(
-                    value = settings.workerCount.toFloat(),
-                    onValueChange = { onWorkerCountChanged(it.roundToInt().coerceIn(1, 8)) },
-                    valueRange = 1f..8f,
-                    steps = 6,
-                    colors = SliderDefaults.colors(
-                        thumbColor = ElectricCyan,
-                        activeTrackColor = ElectricCyan,
-                    ),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    (1..8).forEach { count ->
+                        val selected = settings.workerCount == count
+                        Surface(
+                            onClick = { onWorkerCountChanged(count) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) palette.accent else palette.surfaceSubtle,
+                            contentColor = if (selected) palette.onAccent else palette.textPrimary,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) palette.accent else palette.outline.copy(alpha = 0.6f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = count.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) palette.onAccent else palette.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
         OutlinedButton(
             onClick = onOpenHowToPlay,
             shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Icon(Icons.Rounded.HelpOutline, contentDescription = null)
+            Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = palette.accent)
             Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(id = R.string.action_how_to_play))
+            Text(stringResource(id = R.string.action_how_to_play), color = palette.textPrimary)
         }
 
+        // Account & Cloud Data
+        SectionHeader("Account & Cloud Data")
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = ArcadeSlate,
+            shape = RoundedCornerShape(22.dp),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Cloud Sync Account", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = userEmail ?: "Google Account Connected",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-                Button(
-                    onClick = onSignOut,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CoralPulse.copy(alpha = 0.2f),
-                        contentColor = CoralPulse,
-                    ),
-                    modifier = Modifier.height(48.dp).testTag("sign_out_button"),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(id = R.string.sign_out))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cloud Sync Account", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text(
+                            text = userEmail ?: "Google Account Connected",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Button(
+                        onClick = onSignOut,
+                        enabled = !isAccountActionBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceElevated,
+                            contentColor = palette.textPrimary,
+                        ),
+                        modifier = Modifier.height(48.dp).testTag("sign_out_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(id = R.string.sign_out))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { showResetConfirm = true },
+                        enabled = !isAccountActionBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, palette.secondary.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("reset_progress_button"),
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset Progress", color = palette.secondary)
+                    }
+
+                    Button(
+                        onClick = { showDeleteConfirm = true },
+                        enabled = !isAccountActionBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.danger.copy(alpha = 0.16f),
+                            contentColor = palette.danger,
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("delete_account_button"),
+                    ) {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete Data")
+                    }
                 }
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
     }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Reset Cloud Progress?") },
+            text = {
+                Text("This permanently clears all your campaign stars, best scores, and daily challenge streaks from Cloud Firestore and this device.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onResetAllProgress()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.secondary, contentColor = Color(0xFF1F1300)),
+                ) {
+                    Text("Reset Everything")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("Cancel", color = palette.textPrimary)
+                }
+            },
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Delete Account & Data?") },
+            text = {
+                Text("This wipes all your Cloud Firestore progress, clears offline cache, and deletes your Sum Break account session. Signing in again will start completely fresh.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteAccountAndData()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = Color.White),
+                ) {
+                    Text("Delete Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = palette.textPrimary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    val palette = LocalSumBreakPalette.current
+    Text(
+        text = title.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = palette.textMuted,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
 }
 
 @Composable
@@ -511,11 +796,13 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
+    val palette = LocalSumBreakPalette.current
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(20.dp),
-        color = ArcadeSlate,
-        border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.5f)),
+        color = palette.surface,
+        contentColor = palette.textPrimary,
+        border = BorderStroke(1.dp, palette.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -526,15 +813,17 @@ private fun SettingsToggleRow(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
             }
             Switch(
                 checked = checked,
                 onCheckedChange = { onToggle() },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = ElectricCyan,
+                    checkedTrackColor = palette.accent,
+                    uncheckedThumbColor = palette.textSecondary,
+                    uncheckedTrackColor = palette.surfaceSubtle,
                 ),
             )
         }
@@ -545,10 +834,11 @@ private fun SettingsToggleRow(
 fun HowToPlayScreen(
     onBack: () -> Unit,
 ) {
+    val palette = LocalSumBreakPalette.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(ArcadeAbyss, ArcadeNavy)))
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Column(
@@ -557,47 +847,55 @@ fun HowToPlayScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.Center)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = palette.textPrimary,
+                    )
                 }
-                Text("How to Play Sum Break", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = "How to Play Sum Break",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.textPrimary,
+                )
             }
 
             RuleCard(
                 icon = Icons.Rounded.GridView,
-                tint = ElectricCyan,
+                tint = palette.accent,
                 title = "1. Merge Adjacent Equals",
                 body = "Drag or tap a tile onto a directly adjacent tile (Up, Down, Left, or Right — no diagonals) with the exact same number. They fuse into their sum (1+1→2, 2+2→4, 3+3→6).",
             )
             RuleCard(
                 icon = Icons.Rounded.Block,
-                tint = CoralPulse,
+                tint = palette.danger,
                 title = "2. Zero Gravity & Void Barriers",
                 body = "The tile you drag FROM becomes a permanent empty gap, while the sum stays on the tile you dropped ONTO. Tiles never slide or fall! Never cut the board into isolated islands.",
             )
             RuleCard(
                 icon = Icons.Rounded.AutoFixHigh,
-                tint = VioletPrism,
+                tint = palette.violet,
                 title = "3. Wildcard ×2 Multiplier",
                 body = "Special ×2 tiles can merge with ANY adjacent numbered tile (in either direction) to double its value instantly. Save them for stubborn odd-tier bridges!",
             )
             RuleCard(
                 icon = Icons.Rounded.Memory,
-                tint = WarmAmber,
+                tint = palette.secondary,
                 title = "4. Replicated Workers Hints & Solutions",
-                body = "Stuck on a 5×5 or 6×6 Master board? Tap Hint to have our explicit pool of parallel Replicated Workers find your next winning move (or tell you how far to rewind!), or tap Solution to step through a full winning path.",
+                body = "Stuck on a 5×5 or 6×6 Master board? Tap Hint to have our explicit pool of parallel Replicated Workers highlight and preview your next winning move (or pinpoint how many moves to rewind!), or tap Solution to step through a full winning path.",
             )
 
             Button(
                 onClick = onBack,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = Color(0xFF041C24),
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent,
                 ),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
@@ -614,10 +912,12 @@ private fun RuleCard(
     title: String,
     body: String,
 ) {
+    val palette = LocalSumBreakPalette.current
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = ArcadeSlate,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        color = palette.surface,
+        contentColor = palette.textPrimary,
+        border = BorderStroke(1.dp, palette.outline),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -627,14 +927,14 @@ private fun RuleCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = tint.copy(alpha = 0.16f),
+                color = tint.copy(alpha = 0.14f),
                 modifier = Modifier.size(42.dp),
             ) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(9.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = tint)
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
             }
         }
     }

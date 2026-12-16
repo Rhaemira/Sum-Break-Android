@@ -60,11 +60,7 @@ object WidgetStateStore {
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
-            .apply {
-                if (dailyClearedDateKey != null) {
-                    putString(KEY_DAILY_CLEARED_DATE, dailyClearedDateKey)
-                }
-            }
+            .putString(KEY_DAILY_CLEARED_DATE, dailyClearedDateKey ?: "")
             .putInt(KEY_DAILY_STREAK, dailyStreak)
             .putInt(KEY_TOTAL_STARS, totalStars)
             .putInt(KEY_LEVELS_COMPLETED, levelsCompleted)
@@ -85,6 +81,13 @@ object WidgetStateStore {
             .putString(KEY_ACTIVE_TITLE, levelTitle)
             .putString(KEY_ACTIVE_GRID, gridLabel)
             .putInt(KEY_ACTIVE_REMAINING, remainingTiles)
+            .apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
             .apply()
     }
 }

@@ -4,11 +4,14 @@ import android.content.Context
 import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +23,11 @@ import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+sealed interface AccountDeletionOutcome {
+    data object DeletedCompletely : AccountDeletionOutcome
+    data object CloudDataClearedNeedsReauth : AccountDeletionOutcome
+}
 
 class SumBreakRepository(
     private val db: FirebaseFirestore,
@@ -116,8 +124,24 @@ class SumBreakRepository(
             val safeName = (displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "Puzzle Master")
                 .take(60)
             val docRef = db.collection("users").document(uid)
-            val snapshot = docRef.get().await()
+
+            // Always verify against the server first so deleting users/{uid} in Firebase Console
+            // never gets masked by offline disk cache, and any orphaned subcollections are purged cleanly.
+            var checkedServer = false
+            val snapshot = try {
+                val serverSnap = docRef.get(Source.SERVER).await()
+                checkedServer = true
+                serverSnap
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                docRef.get().await()
+            }
+
             if (!snapshot.exists()) {
+                if (checkedServer) {
+                    purgeUserSubcollections(uid, source = Source.SERVER)
+                }
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to safeName,
@@ -140,15 +164,109 @@ class SumBreakRepository(
         }
     }
 
+    suspend fun resetUserProgress(userId: String, displayName: String?): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            purgeUserSubcollections(uid, source = Source.DEFAULT)
+            val userRef = db.collection("users").document(uid)
+            runCatching { userRef.delete().await() }
+            val safeName = (displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "Puzzle Master")
+                .take(60)
+            userRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "displayName" to safeName,
+                    "totalScore" to 0L,
+                    "levelsCompleted" to 0L,
+                    "totalMerges" to 0L,
+                    "hintsUsed" to 0L,
+                    "dailyStreak" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteUserAccountAndData(userId: String): Result<AccountDeletionOutcome> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            purgeUserSubcollections(uid, source = Source.DEFAULT)
+            db.collection("users").document(uid).delete().await()
+
+            val user = auth.currentUser
+            if (user == null) {
+                return Result.success(AccountDeletionOutcome.DeletedCompletely)
+            }
+            return try {
+                user.delete().await()
+                Result.success(AccountDeletionOutcome.DeletedCompletely)
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                Result.success(AccountDeletionOutcome.CloudDataClearedNeedsReauth)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun purgeUserSubcollections(uid: String, source: Source) {
+        val userDoc = db.collection("users").document(uid)
+        val refs = mutableListOf<DocumentReference>()
+        val levelsSnap = try {
+            userDoc.collection("levelProgress").get(source).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            userDoc.collection("levelProgress").get().await()
+        }
+        for (doc in levelsSnap.documents) {
+            refs.add(doc.reference)
+        }
+
+        val dailySnap = try {
+            userDoc.collection("dailyCompletions").get(source).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            userDoc.collection("dailyCompletions").get().await()
+        }
+        for (doc in dailySnap.documents) {
+            refs.add(doc.reference)
+        }
+
+        if (refs.isEmpty()) return
+        for (chunk in refs.chunked(400)) {
+            val batch = db.batch()
+            for (ref in chunk) {
+                batch.delete(ref)
+            }
+            batch.commit().await()
+        }
+    }
+
     suspend fun recordHintUsed(userId: String): Result<Unit> {
         val docPath = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch" }
             val docRef = db.collection("users").document(uid)
-            val snap = docRef.get().await()
+            var snap = docRef.get().await()
             if (!snap.exists()) {
                 ensureUserProfile(uid, auth.currentUser?.displayName)
+                snap = docRef.get().await()
             }
             val currentHints = (snap.getLong("hintsUsed") ?: 0L).coerceAtMost(99999L)
             docRef.update(

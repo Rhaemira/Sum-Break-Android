@@ -243,4 +243,57 @@ test("Cross-user isolation: Alice cannot read or write Bob's documents", async (
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).delete());
+});
+
+test("Authenticated owner: can delete own levelProgress, dailyCompletions, and user profile", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      totalScore: 500,
+      levelsCompleted: 1,
+      totalMerges: 8,
+      hintsUsed: 0,
+      dailyStreak: 1,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("levelProgress").doc("w1_l1").set({
+      userId: ALICE_UID,
+      levelKey: "w1_l1",
+      stars: 3,
+      bestScore: 500,
+      bestMoves: 8,
+      bestTimeSec: 15,
+      solvedWithoutSolution: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dailyCompletions").doc("2026-12-16").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-16",
+      score: 900,
+      moves: 12,
+      timeSec: 30,
+      stars: 3,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("levelProgress").doc("w1_l1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dailyCompletions").doc("2026-12-16").delete()
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });

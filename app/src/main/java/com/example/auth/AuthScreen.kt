@@ -64,12 +64,10 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
-import com.example.ui.theme.ArcadeAbyss
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.CoralPulse
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.WarmAmber
+import com.example.live.LiveActivityManager
+import com.example.ui.theme.LocalSumBreakPalette
+import com.example.widget.SumBreakWidgetProvider
+import com.example.widget.WidgetStateStore
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -77,9 +75,11 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -104,8 +104,21 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
+    val existingUser = Firebase.auth.currentUser
+    if (existingUser != null) {
+        scope.launch {
+            // Confirm user still exists in Firebase Auth (not deleted from console)
+            try {
+                existingUser.reload().await()
+                onAuthSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Firebase.auth.signOut()
+                clearLocalSessionArtifacts(context)
+                onUnauthenticated()
+            }
+        }
         return
     }
     val activity = context.findActivity() ?: run {
@@ -186,7 +199,22 @@ fun onGoogleSignInClicked(
     }
 }
 
+suspend fun clearLocalSessionArtifacts(context: Context) {
+    val appCtx = context.applicationContext
+    WidgetStateStore.clear(appCtx)
+    SumBreakWidgetProvider.updateAllWidgets(appCtx)
+    LiveActivityManager.cancel(appCtx)
+    LiveActivityManager.clearDismissal(appCtx)
+    runCatching {
+        val dbId = appCtx.getString(R.string.firestore_database_id)
+        val db = FirebaseFirestore.getInstance(dbId)
+        db.terminate().await()
+        db.clearPersistence().await()
+    }
+}
+
 fun signOutUser(
+    context: Context,
     credentialManager: CredentialManager,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {},
@@ -199,6 +227,8 @@ fun signOutUser(
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
                 Firebase.auth.signOut()
+                delay(150L)
+                clearLocalSessionArtifacts(context)
                 onSignOutComplete()
             }
         }
@@ -211,6 +241,7 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val palette = LocalSumBreakPalette.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isCheckingSession by remember { mutableStateOf(true) }
@@ -236,9 +267,7 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(ArcadeAbyss, ArcadeNavy, Color(0xFF0C142B))
-                )
+                Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom))
             )
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center,
@@ -255,7 +284,7 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(210.dp)
-                    .clip(RoundedCornerShape(26.dp)),
+                    .clip(RoundedCornerShape(28.dp)),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_arcade_1797416501601),
@@ -268,14 +297,14 @@ fun AuthScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, ArcadeAbyss.copy(alpha = 0.85f))
+                                listOf(Color.Transparent, Color(0xD9070B14))
                             )
                         )
                 )
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(18.dp),
+                        .padding(20.dp),
                 ) {
                     Text(
                         text = stringResource(id = R.string.app_name),
@@ -285,34 +314,35 @@ fun AuthScreen(
                     Text(
                         text = stringResource(id = R.string.tagline),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = ElectricCyan,
+                        color = Color(0xFF7DD3FC),
                     )
                 }
             }
 
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = ArcadeSlate.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(24.dp),
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     FeaturePillRow(
                         icon = Icons.Rounded.GridView,
-                        tint = ElectricCyan,
+                        tint = palette.accent,
                         text = "24 tactical boards, Daily Challenge & Endless grids",
                     )
                     FeaturePillRow(
                         icon = Icons.Rounded.Bolt,
-                        tint = WarmAmber,
+                        tint = palette.secondary,
                         text = "Parallel Replicated Workers for instant hints & solutions",
                     )
                     FeaturePillRow(
                         icon = Icons.Rounded.AutoAwesome,
-                        tint = CoralPulse,
+                        tint = palette.danger,
                         text = "Cloud-synced stars, streaks & personal best records",
                     )
                 }
@@ -320,15 +350,16 @@ fun AuthScreen(
 
             AnimatedVisibility(visible = errorMessage != null, enter = fadeIn()) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CoralPulse.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, CoralPulse.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.danger.copy(alpha = 0.14f),
+                    contentColor = palette.danger,
+                    border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = errorMessage ?: "",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = CoralPulse,
+                        color = palette.danger,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
@@ -360,8 +391,8 @@ fun AuthScreen(
                 enabled = !isSigningIn && !isCheckingSession,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = Color(0xFF041C24),
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -371,7 +402,7 @@ fun AuthScreen(
                 if (isSigningIn || isCheckingSession) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
-                        color = Color(0xFF041C24),
+                        color = palette.onAccent,
                         strokeWidth = 2.5.dp,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -403,28 +434,29 @@ private fun FeaturePillRow(
     tint: Color,
     text: String,
 ) {
+    val palette = LocalSumBreakPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = tint.copy(alpha = 0.16f),
-            modifier = Modifier.size(34.dp),
+            shape = RoundedCornerShape(11.dp),
+            color = tint.copy(alpha = 0.14f),
+            modifier = Modifier.size(36.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = palette.textPrimary,
         )
     }
 }

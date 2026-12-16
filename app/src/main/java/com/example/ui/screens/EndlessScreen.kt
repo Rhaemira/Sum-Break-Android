@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,21 +41,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.Difficulty
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeOutline
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.CoralPulse
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldMint
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletPrism
-import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.LocalSumBreakPalette
 
 @Composable
 fun EndlessScreen(
     onLaunchEndless: (rows: Int, cols: Int, difficulty: Difficulty, allowWildcard: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSumBreakPalette.current
     var gridSize by remember { mutableIntStateOf(5) }
     var difficulty by remember { mutableStateOf(Difficulty.CHALLENGING) }
     var allowWildcard by remember { mutableStateOf(true) }
@@ -64,43 +58,45 @@ fun EndlessScreen(
             .fillMaxSize()
             .widthIn(max = 640.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = VioletPrism.copy(alpha = 0.18f),
-                modifier = Modifier.size(44.dp),
+                color = palette.violet.copy(alpha = 0.16f),
+                modifier = Modifier.size(46.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = VioletPrism,
-                    modifier = Modifier.padding(10.dp),
+                    tint = palette.violet,
+                    modifier = Modifier.padding(11.dp),
                 )
             }
             Column {
                 Text(
-                    text = "Endless Arcade Generator",
+                    text = "Endless Arcade",
                     style = MaterialTheme.typography.headlineMedium,
+                    color = palette.textPrimary,
                 )
                 Text(
-                    text = "Every generated board is guaranteed 100% solvable",
+                    text = "Reverse-split generator • 100% solvable boards",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                 )
             }
         }
 
-        // Grid Size Picker
+        // Segmented Grid Size Picker
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = ArcadeSlate,
-            border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.55f)),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -111,28 +107,29 @@ fun EndlessScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.GridOn, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
-                    Text("Grid Dimensions", style = MaterialTheme.typography.titleMedium)
+                    Icon(Icons.Rounded.GridOn, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Text("Grid Dimensions", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(3, 4, 5, 6).forEach { size ->
                         val selected = gridSize == size
                         Surface(
                             onClick = { gridSize = size },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) ElectricCyan.copy(alpha = 0.2f) else ArcadeNavy,
+                            color = if (selected) palette.accent else palette.surfaceSubtle,
+                            contentColor = if (selected) palette.onAccent else palette.textSecondary,
                             border = BorderStroke(
-                                1.5.dp,
-                                if (selected) ElectricCyan else ArcadeOutline.copy(alpha = 0.4f),
+                                1.dp,
+                                if (selected) palette.accent else palette.outline.copy(alpha = 0.7f),
                             ),
-                            modifier = Modifier.weight(1f).height(52.dp),
+                            modifier = Modifier.weight(1f).height(50.dp),
                         ) {
-                            BoxIconText(
+                            CenteredLabel(
                                 text = "${size}×${size}",
-                                color = if (selected) ElectricCyan else TextSecondary,
+                                color = if (selected) palette.onAccent else palette.textPrimary,
                             )
                         }
                     }
@@ -143,16 +140,17 @@ fun EndlessScreen(
         // Difficulty Picker
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = ArcadeSlate,
-            border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.55f)),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Board Density & Complexity", style = MaterialTheme.typography.titleMedium)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Board Density & Complexity", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Difficulty.entries.chunked(2).forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -161,24 +159,25 @@ fun EndlessScreen(
                             rowItems.forEach { item ->
                                 val selected = difficulty == item
                                 val color = when (item) {
-                                    Difficulty.TUTORIAL -> ElectricCyan
-                                    Difficulty.TACTICAL -> EmeraldMint
-                                    Difficulty.CHALLENGING -> WarmAmber
-                                    Difficulty.MASTER -> CoralPulse
+                                    Difficulty.TUTORIAL -> palette.accent
+                                    Difficulty.TACTICAL -> palette.success
+                                    Difficulty.CHALLENGING -> palette.secondary
+                                    Difficulty.MASTER -> palette.danger
                                 }
                                 Surface(
                                     onClick = { difficulty = item },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (selected) color.copy(alpha = 0.18f) else ArcadeNavy,
+                                    color = if (selected) color.copy(alpha = 0.16f) else palette.surfaceSubtle,
+                                    contentColor = if (selected) color else palette.textPrimary,
                                     border = BorderStroke(
-                                        1.5.dp,
-                                        if (selected) color else ArcadeOutline.copy(alpha = 0.4f),
+                                        if (selected) 1.75.dp else 1.dp,
+                                        if (selected) color else palette.outline.copy(alpha = 0.7f),
                                     ),
                                     modifier = Modifier.weight(1f).height(52.dp),
                                 ) {
-                                    BoxIconText(
+                                    CenteredLabel(
                                         text = item.label,
-                                        color = if (selected) color else TextSecondary,
+                                        color = if (selected) color else palette.textPrimary,
                                     )
                                 }
                             }
@@ -190,9 +189,11 @@ fun EndlessScreen(
 
         // Wildcard Toggle
         Surface(
+            onClick = { allowWildcard = !allowWildcard },
             shape = RoundedCornerShape(22.dp),
-            color = ArcadeSlate,
-            border = BorderStroke(1.dp, ArcadeOutline.copy(alpha = 0.55f)),
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -202,12 +203,16 @@ fun EndlessScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Include ×2 Wildcard Multiplier", style = MaterialTheme.typography.titleMedium)
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Include ×2 Wildcard Multiplier",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                    )
                     Text(
                         text = "Doubles any adjacent number on merge",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = palette.textSecondary,
                     )
                 }
                 Switch(
@@ -215,7 +220,9 @@ fun EndlessScreen(
                     onCheckedChange = { allowWildcard = it },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = VioletPrism,
+                        checkedTrackColor = palette.violet,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.surfaceSubtle,
                     ),
                 )
             }
@@ -225,8 +232,8 @@ fun EndlessScreen(
             onClick = { onLaunchEndless(gridSize, gridSize, difficulty, allowWildcard) },
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = ElectricCyan,
-                contentColor = Color(0xFF041C24),
+                containerColor = palette.accent,
+                contentColor = palette.onAccent,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -245,8 +252,8 @@ fun EndlessScreen(
 }
 
 @Composable
-private fun BoxIconText(text: String, color: Color) {
-    androidx.compose.foundation.layout.Box(
+private fun CenteredLabel(text: String, color: Color) {
+    Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {

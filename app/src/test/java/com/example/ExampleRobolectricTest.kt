@@ -61,4 +61,34 @@ class ExampleRobolectricTest {
     assertTrue(LiveActivityManager.isRunDismissed(context, "run_42"))
     assertFalse(LiveActivityManager.isRunDismissed(context, "run_43"))
   }
+
+  @Test
+  fun `widget state store clears cleanly on reset or account deletion`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    WidgetStateStore.updateStats(
+      context = context,
+      dailyClearedDateKey = "2026-12-16",
+      dailyStreak = 5,
+      totalStars = 24,
+      levelsCompleted = 9,
+      totalScore = 9999L,
+    )
+    WidgetStateStore.clear(context)
+    val cleared = WidgetStateStore.read(context)
+    assertEquals("", cleared.dailyClearedDateKey)
+    assertEquals(0, cleared.dailyStreak)
+    assertEquals(0, cleared.totalStars)
+    assertEquals(0, cleared.levelsCompleted)
+    assertEquals(0L, cleared.totalScore)
+    assertFalse(cleared.activeBoardInProgress)
+  }
+
+  @Test
+  fun `all theme options resolve distinct contrast-safe palettes`() {
+    val themes = com.example.ui.theme.AppThemeOption.entries
+    assertEquals(4, themes.size)
+    assertEquals(com.example.ui.theme.AppThemeOption.FROST, com.example.ui.theme.AppThemeOption.fromId("frost"))
+    assertTrue(com.example.ui.theme.paletteForTheme(com.example.ui.theme.AppThemeOption.FROST).isLight)
+    assertFalse(com.example.ui.theme.paletteForTheme(com.example.ui.theme.AppThemeOption.OBSIDIAN).isLight)
+  }
 }

@@ -1,82 +1,140 @@
 # Sum Break
 
-A tactical zero-gravity number-merge puzzle game for Android built with **Kotlin**, **Jetpack Compose**, **Material 3**, and an **Explicitly Replicated Workers** parallel solver engine.
+Sum Break is a tactical zero-gravity number-merge puzzle game for Android, built with Kotlin, Jetpack Compose, and Material 3. Its hint, dead-end recovery, and solution-playback systems are powered by a parallel state-space search engine using **Explicitly Replicated Workers** (`ReplicatedWorkerPool`), paired with Android 16 Live Updates, a Home Screen widget, real-time PCM audio synthesis, and Firebase cloud persistence.
 
-## Gameplay
+---
 
-- **Merge Adjacent Equals:** Drag or tap a tile onto an orthogonally adjacent tile (Up, Down, Left, or Right) with the exact same number to fuse them into their sum (`1+1 → 2`, `2+2 → 4`, etc.).
-- **Zero-Gravity Void Barriers:** Merging leaves a permanent empty void behind on the source square while keeping the sum on the target square. Plan ahead so you never split remaining tiles into disconnected islands.
-- **Wildcard `×2` Tiles:** Special multiplier tiles merge with any adjacent numbered tile in either direction to double its value instantly.
+## Core Mechanics
+
+- **Orthogonal Equal Merges:** Drag or tap a numbered tile onto an orthogonally adjacent tile (Up, Down, Left, Right) of identical value to fuse them into their sum (`1 + 1 → 2`, `2 + 2 → 4`, `4 + 4 → 8`).
+- **Permanent Void Barriers:** Merging vacates the source coordinate into a non-traversable void rather than collapsing or sliding rows. Partitioning remaining tiles into isolated components creates an unsolvable state.
+- **Wildcard `×2` Multipliers:** Wildcard tiles can merge with any orthogonally adjacent positive tile (in either direction) to double its value.
 - **Game Modes:**
-  - **Campaign:** 24 handcrafted boards across 4 themed worlds with 1–3 star mastery ratings.
-  - **Daily Challenge:** Deterministic daily `5×5` puzzle shared by date with daily streak tracking.
-  - **Endless Arcade:** Procedural solver-verified puzzle generator with configurable grid dimensions, difficulty, and wildcard toggles.
+  - **Campaign:** 24 handcrafted puzzles across 4 worlds (`Origin Grid`, `Void Mechanics`, `Multiplier Lab`, `Zero-G Masters`) with par-move 1–3 star evaluation.
+  - **Daily Challenge:** Deterministic daily `5×5` puzzle keyed by `YYYY-MM-DD` with consecutive-day streak tracking.
+  - **Endless Arcade:** On-device procedural generator (`PuzzleGenerator`) supporting `3×3` through `6×6` grids, configurable density/complexity tiers, and optional `×2` wildcards—every board is solver-verified before presentation.
+
+---
+
+## Architecture & Module Layout
+
+The application follows an MVVM architecture driven by unidirectional `StateFlow` updates and Kotlin Coroutines.
+
+```text
+app/src/main/java/com/example/
+├── MainActivity.kt              # Edge-to-edge host, Credential Manager flow, adaptive nav
+├── LaunchContract.kt            # Deep-link & widget/notification intent contracts
+├── audio/
+│   └── SoundEffectsManager.kt   # 44.1 kHz 16-bit PCM synthesizer (AudioTrack)
+├── auth/
+│   └── AuthScreen.kt            # Google Sign-In UI & local session cleanup
+├── data/
+│   ├── FirestoreModels.kt       # Firestore document schemas
+│   ├── FirestoreErrorHandler.kt # User-facing error mapping
+│   ├── SettingsRepository.kt    # DataStore preferences (themes, worker count, audio/haptics)
+│   └── SumBreakRepository.kt    # Cloud Firestore CRUD, server-verified profile & cascade delete
+├── engine/
+│   ├── GameModels.kt            # Immutable board state, bit/array encoding, move rules
+│   ├── LevelCatalog.kt          # 24 campaign boards & metadata
+│   ├── PuzzleGenerator.kt       # Reverse-split procedural board generator
+│   └── ReplicatedWorkerPool.kt  # Parallel coroutine solver & dead-end analyzer
+├── live/
+│   ├── LiveActivityManager.kt   # Android 16 Notification.ProgressStyle + Compat fallback
+│   └── LiveActivityDismissReceiver.kt
+├── ui/
+│   ├── components/              # Interactive board, Worker Inspector sheet, dialogs
+│   ├── screens/                 # Home, Endless, Game, Stats, Settings
+│   └── theme/                   # Material 3 theming (Obsidian, Frost, Twilight, Graphite)
+├── viewmodel/
+│   └── SumBreakViewModel.kt     # Game loop, undo/rewind stack, solver orchestration
+└── widget/
+    ├── SumBreakWidgetProvider.kt# 4×2 AppWidgetProvider with deep-link actions
+    └── WidgetStateStore.kt      # SharedPreferences snapshot store
+```
+
+---
 
 ## Explicitly Replicated Workers Solver
 
-Sum Break includes a configurable pool of **explicitly replicated coroutine workers** (`ReplicatedWorkerPool`) competing concurrently on a shared search frontier with lock-free visited-state pruning and algebraic dead-end detection:
+Rather than running single-threaded recursion on the main thread, `ReplicatedWorkerPool` launches `N` replicated worker coroutines (`1–8`, configurable in Settings and the live inspector) on `Dispatchers.Default`:
 
-- **Smart Hints:** Computes the next winning move or tells you exactly how many moves to rewind if your board hit a dead end.
-- **Full Solution Playback:** Step forward/backward or auto-play (`1×` / `2×`) through a verified winning sequence.
-- **Live Worker Inspector:** Inspect per-worker state throughput, queue depth, elapsed time, and adjust active worker count (`1–8` workers).
+- **Shared Search Frontier:** Workers consume subtrees from an unbounded `Channel<SearchNode>` while splitting unexplored branches back onto the queue so idle workers immediately pick up work.
+- **Lock-Free Visited Deduplication:** Board configurations are hashed with 64-bit FNV-1a and stored in `ConcurrentHashMap.newKeySet<Long>()` to eliminate redundant state expansions across workers.
+- **Zero-Allocation Structural Pruning:**
+  - `hasDisconnectedIslands()` performs a bitwise BFS reachability check to discard states where active tiles split into multiple disconnected components.
+  - `hasParityOrMinimumDeadEnd()` checks algebraic odd-factor / power-of-2 compatibility (`maxOddBase * 2^k`), pruning mathematically unreachable boards before expansion.
+- **Dead-End Rewind & Telemetry:** `evaluateHint()` detects unsolvable current states and walks backward through the player's move stack to report the exact rewind depth needed to restore solvability, alongside live per-worker metrics (`SolverTelemetry`).
 
-## Android System Integrations
+---
 
-- **Live Activities (Android 16 Live Updates):** Progress-centric ongoing notifications powered by `Notification.ProgressStyle` on Android 16+ (with `NotificationCompat` fallback on older Android versions) displaying remaining tiles, merge progress segments, worker scan status, elapsed chronometer, and a one-tap **Unpin** action.
-- **Home Screen Widget:** Resizable `4×2` widget displaying your daily streak, campaign star count, active board progress, and deep-link buttons to launch directly into Daily Challenge, Endless mode, or resume your current board.
-- **Synthesized Audio & Haptics:** Real-time 16-bit PCM musical chimes (`AudioTrack`) and tactile haptics for tile pickup, snap, combo merges, hints, and victory fanfares.
-- **Cloud Sync & Auth:** Google Sign-In via Jetpack Credential Manager with Firestore persistence for campaign stars, stats, and daily streaks.
+## Android Platform Features
 
-## Tech Stack
+- **Live Updates (Android 16 / API 36+):** Uses `Notification.ProgressStyle` on Android 16+ (falling back to `NotificationCompat` on earlier API levels) to surface remaining tile counts, merge progress segments, worker status, an ongoing chronometer, and an **Unpin** receiver.
+- **Home Screen App Widget:** A resizable `4×2` widget displaying campaign stars, daily streak, and active board progress with direct launch intents for **Resume**, **Daily Challenge**, and **Endless**.
+- **Adaptive Layouts & Themes:** Responds to Window Size Classes (`NavigationBar` on compact screens, `NavigationRail` on tablets/foldables) with four theme presets (`Obsidian`, `Frost`, `Twilight`, `Graphite`).
+- **Procedural Audio Synthesis:** Generates marimba/celesta envelopes, hover ticks, combo chimes, and victory arpeggios via `AudioTrack` without bundled media assets.
 
-- **UI:** Jetpack Compose, Material 3, Navigation Compose, Edge-to-Edge WindowInsets
-- **Architecture:** MVVM with `StateFlow` & Coroutines, DataStore Preferences
-- **Backend:** Firebase Authentication (Google Sign-In via Credential Manager) & Cloud Firestore
-- **Testing:** JUnit 4, Kotlin Coroutines Test, Robolectric (API 36), and Firestore Security Rules unit tests
+---
 
-## Building Locally
+## Security & Cloud Persistence
+
+- **Authentication:** Google Sign-In via Jetpack `CredentialManager` (`GetSignInWithGoogleOption`) backed by Firebase Authentication.
+- **Firestore Schema & Rules:** Data is stored in Cloud Firestore under `/users/{userId}` with `/levelProgress/{levelId}` and `/dailyCompletions/{dateKey}` subcollections.
+  - `firestore.rules` enforces strict owner-only access (`request.auth.uid == userId`), disables collection listing on `/users`, validates field types/ranges, and prevents `userId` or `createdAt` tampering.
+  - Account deletion performs a server-checked cascade delete across subcollections and user documents, and purges local Firestore cache, Credential Manager state, and widget snapshots so deleted progress does not reappear on subsequent sign-in.
+
+---
+
+## Building & Testing Locally
 
 ### Prerequisites
-- Android Studio / JDK 21
-- Android SDK Platform `36.1` (`compileSdk 36`, `minorApiLevel = 1`) and Build Tools `36.0.0`
 
-### Commands
+- **JDK:** 21
+- **Android SDK:** `platforms;android-36`, `platforms;android-36.1`, `build-tools;36.0.0`
+- **Gradle Wrapper:** Gradle `9.3.1` (`minSdk 24`, `targetSdk 36`, `compileSdk 36.1`)
+
+### Setup & Commands
 
 ```bash
-# Restore debug keystore (if not already present)
+# 1. Restore the debug signing keystore (if not already present)
 base64 -d debug.keystore.base64 > debug.keystore
 
-# Prepare .env from template
+# 2. Initialize environment config
 cp .env.example .env
 
-# Run unit & Robolectric tests
-./gradlew :app:testDebugUnitTest
+# 3. Ensure Firebase config is present at app/google-services.json (for Auth & Firestore)
 
-# Build Debug APK
-./gradlew :app:assembleDebug
+# 4. Run JVM & Robolectric tests (API 36)
+./gradlew :app:testDebugUnitTest --console=plain
+
+# 5. Build the Debug APK
+./gradlew :app:assembleDebug --console=plain
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+Output path: `app/build/outputs/apk/debug/app-debug.apk`
 
-## GitHub Actions CI & APK Artifacts
+### Firestore Security Rules Tests
 
-The workflow at `.github/workflows/build-apk.yml` automatically runs on pushes, pull requests, version tags (`v*`), and manual `workflow_dispatch`:
+Automated rules verification is located in `firestore.test.js` and validates unauthenticated denial, cross-user isolation, schema enforcement, and update immutability against the Firebase Emulator Suite.
 
-1. Sets up JDK 21, Android SDK `platforms;android-36`, `platforms;android-36.1`, `build-tools;36.0.0`, and Gradle.
-2. Runs `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (verifying all 24 campaign boards, daily/endless puzzle generation, Live Activity progress math, and widget state persistence).
-3. Builds `:app:assembleDebug`, uploads **`SumBreak-debug-apk`** as a workflow artifact, and attaches `SumBreak-debug.apk` directly to the **`latest`** GitHub Release (or versioned `v*` tag releases).
+---
 
-### Required Secrets for Firebase Auth & Cloud Sync
+## CI/CD & GitHub Releases
 
-Because `app/google-services.json` and `debug.keystore` are excluded when syncing to public repositories, add these repository secrets in **GitHub Settings → Secrets and variables → Actions**:
+The workflow in `.github/workflows/build-apk.yml` runs on every branch push, pull request, `v*` tag push, and manual `workflow_dispatch`:
 
-- `GOOGLE_SERVICES_JSON`: Full JSON contents of `app/google-services.json` (enables Firebase Auth & Firestore in GitHub-built APKs)
-- `DEBUG_KEYSTORE_BASE64`: Base64-encoded contents of `debug.keystore.base64` (keeps the SHA-1 signing fingerprint matched to Firebase for Google Sign-In)
+1. Compiles Kotlin sources (`:app:compileDebugKotlin`).
+2. Executes unit and Robolectric tests (`:app:testDebugUnitTest`).
+3. Builds `SumBreak-debug.apk` (`:app:assembleDebug`), uploads it as the `SumBreak-debug-apk` workflow artifact, and attaches it to the rolling **`latest`** GitHub Release (or versioned `v*` tag releases).
 
-### Optional Release APK Signing
+### GitHub Actions Repository Secrets
 
-To also build signed release APKs on `workflow_dispatch` (`build_variant: both`) or `v*` tag releases, add the following repository secrets in GitHub Settings → Secrets and variables → Actions:
+Configure these under **Settings → Secrets and variables → Actions** for CI-built APKs to support Google Sign-In and Cloud Firestore:
 
-- `KEYSTORE_BASE64`: Base64-encoded `.jks` keystore (`keyAlias` must be `upload`)
-- `STORE_PASSWORD`: Keystore password
-- `KEY_PASSWORD`: Key password
+| Secret | Required | Purpose |
+| :--- | :---: | :--- |
+| `GOOGLE_SERVICES_JSON` | For Auth & Sync | Contents of `app/google-services.json` injected at build time |
+| `DEBUG_KEYSTORE_BASE64` | For Google Sign-In | Base64-encoded `debug.keystore` matching your Firebase SHA-1 fingerprint |
+| `KEYSTORE_BASE64` | Release only | Base64-encoded upload `.jks` keystore (`keyAlias = "upload"`) |
+| `STORE_PASSWORD` | Release only | Release keystore password |
+| `KEY_PASSWORD` | Release only | Release key password |

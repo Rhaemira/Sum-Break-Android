@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,18 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.SolverTelemetry
 import com.example.engine.WorkerStatus
-import com.example.ui.theme.ArcadeNavy
-import com.example.ui.theme.ArcadeSlate
-import com.example.ui.theme.CoralPulse
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldMint
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarmAmber
-import kotlin.math.roundToInt
+import com.example.ui.theme.LocalSumBreakPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,10 +45,12 @@ fun WorkerInspectorSheet(
     onWorkerCountChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalSumBreakPalette.current
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ArcadeNavy,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        containerColor = palette.surface,
+        contentColor = palette.textPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -68,38 +62,39 @@ fun WorkerInspectorSheet(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ElectricCyan.copy(alpha = 0.16f),
-                    modifier = Modifier.size(40.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.accent.copy(alpha = 0.14f),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Memory,
                         contentDescription = null,
-                        tint = ElectricCyan,
-                        modifier = Modifier.padding(8.dp),
+                        tint = palette.accent,
+                        modifier = Modifier.padding(10.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Explicitly Replicated Workers",
                         style = MaterialTheme.typography.titleLarge,
+                        color = palette.textPrimary,
                     )
                     Text(
-                        text = "Parallel coroutine solver pool with shared work-splitting channel",
+                        text = "Parallel coroutine solver pool sharing work-splitting search queues",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = palette.textSecondary,
                     )
                 }
             }
 
-            // Aggregate metrics bar
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ArcadeSlate,
-                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(18.dp),
+                color = palette.surfaceElevated,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -108,51 +103,79 @@ fun WorkerInspectorSheet(
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    MetricBlock("Mode", telemetry.lastMode, ElectricCyan)
-                    MetricBlock("Explored", telemetry.totalStatesExplored.toString(), WarmAmber)
-                    MetricBlock("Pruned", telemetry.totalStatesPruned.toString(), CoralPulse)
-                    MetricBlock("Time", "${telemetry.elapsedMs}ms", EmeraldMint)
+                    MetricBlock("Mode", telemetry.lastMode, palette.accent, palette.textMuted)
+                    MetricBlock("Explored", telemetry.totalStatesExplored.toString(), palette.secondary, palette.textMuted)
+                    MetricBlock("Pruned", telemetry.totalStatesPruned.toString(), palette.danger, palette.textMuted)
+                    MetricBlock("Latency", "${telemetry.elapsedMs}ms", palette.success, palette.textMuted)
                 }
             }
 
-            // Explicit worker replication slider
+            // Segmented Apple-style Worker Count Picker
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ArcadeSlate,
+                shape = RoundedCornerShape(18.dp),
+                color = palette.surfaceElevated,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.outline.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Replicated Worker Count",
+                            text = "Active Worker Replicas",
                             style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = ElectricCyan.copy(alpha = 0.18f),
+                            color = palette.accent.copy(alpha = 0.16f),
+                            contentColor = palette.accent,
                         ) {
                             Text(
                                 text = "$configuredWorkerCount Workers",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ElectricCyan,
+                                color = palette.accent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
-                    Slider(
-                        value = configuredWorkerCount.toFloat(),
-                        onValueChange = { onWorkerCountChanged(it.roundToInt().coerceIn(1, 8)) },
-                        valueRange = 1f..8f,
-                        steps = 6,
-                        colors = SliderDefaults.colors(
-                            thumbColor = ElectricCyan,
-                            activeTrackColor = ElectricCyan,
-                        ),
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (1..8).forEach { count ->
+                            val selected = configuredWorkerCount == count
+                            Surface(
+                                onClick = { onWorkerCountChanged(count) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) palette.accent else palette.surfaceSubtle,
+                                contentColor = if (selected) palette.onAccent else palette.textSecondary,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) palette.accent else palette.outline.copy(alpha = 0.5f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) palette.onAccent else palette.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -166,18 +189,19 @@ fun WorkerInspectorSheet(
             ) {
                 items(telemetry.workers, key = { it.workerId }) { worker ->
                     val statusColor = when (worker.status) {
-                        WorkerStatus.SOLVED -> EmeraldMint
-                        WorkerStatus.EXPLORING -> ElectricCyan
-                        WorkerStatus.PRUNING -> WarmAmber
-                        WorkerStatus.COMPLETED -> TextSecondary
-                        WorkerStatus.IDLE -> TextMuted
+                        WorkerStatus.SOLVED -> palette.success
+                        WorkerStatus.EXPLORING -> palette.accent
+                        WorkerStatus.PRUNING -> palette.secondary
+                        WorkerStatus.COMPLETED -> palette.textSecondary
+                        WorkerStatus.IDLE -> palette.textMuted
                     }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ArcadeSlate,
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surfaceElevated,
+                        contentColor = palette.textPrimary,
                         border = BorderStroke(
                             1.dp,
-                            if (worker.status == WorkerStatus.SOLVED) EmeraldMint else Color.Transparent,
+                            if (worker.status == WorkerStatus.SOLVED) palette.success else palette.outline.copy(alpha = 0.5f),
                         ),
                     ) {
                         Column(
@@ -203,24 +227,25 @@ fun WorkerInspectorSheet(
                                     Text(
                                         text = "Worker-${(worker.workerId + 1).toString().padStart(2, '0')}",
                                         style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary,
                                     )
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     if (worker.status == WorkerStatus.SOLVED) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = EmeraldMint,
+                                            tint = palette.success,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     } else if (worker.status == WorkerStatus.EXPLORING) {
                                         Icon(
                                             imageVector = Icons.Rounded.Bolt,
                                             contentDescription = null,
-                                            tint = ElectricCyan,
+                                            tint = palette.accent,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
@@ -240,7 +265,7 @@ fun WorkerInspectorSheet(
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(99.dp)),
                                 color = statusColor,
-                                trackColor = ArcadeNavy,
+                                trackColor = palette.surfaceSubtle,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -249,17 +274,17 @@ fun WorkerInspectorSheet(
                                 Text(
                                     text = "Explored: ${worker.statesExplored}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
+                                    color = palette.textSecondary,
                                 )
                                 Text(
                                     text = "Pruned: ${worker.statesPruned}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
+                                    color = palette.textSecondary,
                                 )
                                 Text(
                                     text = "Splits: ${worker.queuePushes}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
+                                    color = palette.textSecondary,
                                 )
                             }
                         }
@@ -272,7 +297,7 @@ fun WorkerInspectorSheet(
 }
 
 @Composable
-private fun MetricBlock(label: String, value: String, color: Color) {
+private fun MetricBlock(label: String, value: String, color: Color, labelColor: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
@@ -282,7 +307,7 @@ private fun MetricBlock(label: String, value: String, color: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
+            color = labelColor,
         )
     }
 }
