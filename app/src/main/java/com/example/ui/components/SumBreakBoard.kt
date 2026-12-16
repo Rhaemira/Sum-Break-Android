@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,8 @@ import com.example.ui.theme.LocalSumBreakPalette
 import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.tilePaletteFor
 import com.example.viewmodel.MergeFeedbackEvent
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -139,9 +142,24 @@ fun SumBreakBoard(
     var burstParticles by remember { mutableStateOf<List<SparkParticle>>(emptyList()) }
     var burstColor by remember { mutableStateOf(palette.accent) }
     var lastPopupText by remember { mutableStateOf<String?>(null) }
+    var cellMergeIds by remember(board.rows, board.cols) {
+        mutableStateOf<Map<CellPos, Long>>(emptyMap())
+    }
+
+    LaunchedEffect(board) {
+        val cleaned = cellMergeIds.filterKeys { board.get(it) != BoardState.EMPTY }
+        if (cleaned.size != cellMergeIds.size) {
+            cellMergeIds = cleaned
+        }
+    }
 
     LaunchedEffect(mergeFeedback?.id) {
-        val fb = mergeFeedback ?: return@LaunchedEffect
+        val fb = mergeFeedback
+        if (fb == null) {
+            cellMergeIds = emptyMap()
+            return@LaunchedEffect
+        }
+        cellMergeIds = cellMergeIds + (fb.target to fb.id)
         val pal = tilePaletteFor(fb.resultValue, false)
         burstCenterCell = fb.target
         burstColor = pal.glowColor
@@ -333,59 +351,61 @@ fun SumBreakBoard(
                 for (c in 0 until board.cols) {
                     val value = board.get(r, c)
                     if (value == BoardState.EMPTY) continue
-                    val pos = CellPos(r, c)
-                    val isDraggingThis = dragSource == pos
-                    val isSelected = selectedCell == pos
-                    val isHoveredTarget = dragHoveredTarget == pos
-                    val isValidTarget = showValidTargets && pos in activeValidTargets
-                    val isHintSource = activeHint?.from == pos
-                    val isHintTarget = activeHint?.to == pos
+                    key(r, c) {
+                        val pos = CellPos(r, c)
+                        val isDraggingThis = dragSource == pos
+                        val isSelected = selectedCell == pos
+                        val isHoveredTarget = dragHoveredTarget == pos
+                        val isValidTarget = showValidTargets && pos in activeValidTargets
+                        val isHintSource = activeHint?.from == pos
+                        val isHintTarget = activeHint?.to == pos
 
-                    val baseX = c * cellWidthPx + gapPx / 2f
-                    val baseY = r * cellHeightPx + gapPx / 2f
-                    val tileW = cellWidthPx - gapPx
-                    val tileH = cellHeightPx - gapPx
-                    val dragTilt = if (isDraggingThis) {
-                        (dragOffset.x / cellWidthPx * 4.5f).coerceIn(-5f, 5f)
-                    } else {
-                        0f
-                    }
-                    val isBurstTarget = burstCenterCell == pos && burstProgress.value < 0.99f
+                        val baseX = c * cellWidthPx + gapPx / 2f
+                        val baseY = r * cellHeightPx + gapPx / 2f
+                        val tileW = cellWidthPx - gapPx
+                        val tileH = cellHeightPx - gapPx
+                        val dragTilt = if (isDraggingThis) {
+                            (dragOffset.x / cellWidthPx * 4.5f).coerceIn(-5f, 5f)
+                        } else {
+                            0f
+                        }
+                        val isBurstTarget = burstCenterCell == pos && burstProgress.value < 0.99f
 
-                    SumBreakTileView(
-                        value = value,
-                        gridSize = maxOf(board.rows, board.cols),
-                        isDragging = isDraggingThis,
-                        isSelected = isSelected,
-                        isValidTarget = isValidTarget,
-                        isHoveredTarget = isHoveredTarget,
-                        isHintSource = isHintSource,
-                        isHintTarget = isHintTarget,
-                        pulseAlpha = pulseAlpha,
-                        dragTiltDeg = dragTilt,
-                        burstProgress = if (isBurstTarget) burstProgress.value else 1f,
-                        mergeFeedbackId = if (burstCenterCell == pos) mergeFeedback?.id else null,
-                        accentColor = palette.accent,
-                        hintColor = palette.secondary,
-                        successColor = palette.success,
-                        modifier = Modifier
-                            .zIndex(
-                                when {
-                                    isDraggingThis -> 20f
-                                    isHoveredTarget || isHintSource || isHintTarget -> 10f
-                                    else -> 1f
+                        SumBreakTileView(
+                            value = value,
+                            gridSize = maxOf(board.rows, board.cols),
+                            isDragging = isDraggingThis,
+                            isSelected = isSelected,
+                            isValidTarget = isValidTarget,
+                            isHoveredTarget = isHoveredTarget,
+                            isHintSource = isHintSource,
+                            isHintTarget = isHintTarget,
+                            pulseAlpha = pulseAlpha,
+                            dragTiltDeg = dragTilt,
+                            burstProgress = if (isBurstTarget) burstProgress.value else 1f,
+                            mergeFeedbackId = cellMergeIds[pos],
+                            accentColor = palette.accent,
+                            hintColor = palette.secondary,
+                            successColor = palette.success,
+                            modifier = Modifier
+                                .zIndex(
+                                    when {
+                                        isDraggingThis -> 20f
+                                        isHoveredTarget || isHintSource || isHintTarget -> 10f
+                                        else -> 1f
+                                    }
+                                )
+                                .offset {
+                                    val dx = if (isDraggingThis) dragOffset.x else 0f
+                                    val dy = if (isDraggingThis) dragOffset.y else 0f
+                                    IntOffset((baseX + dx).roundToInt(), (baseY + dy).roundToInt())
                                 }
-                            )
-                            .offset {
-                                val dx = if (isDraggingThis) dragOffset.x else 0f
-                                val dy = if (isDraggingThis) dragOffset.y else 0f
-                                IntOffset((baseX + dx).roundToInt(), (baseY + dy).roundToInt())
-                            }
-                            .size(
-                                width = with(density) { tileW.toDp() },
-                                height = with(density) { tileH.toDp() },
-                            ),
-                    )
+                                .size(
+                                    width = with(density) { tileW.toDp() },
+                                    height = with(density) { tileH.toDp() },
+                                ),
+                        )
+                    }
                 }
             }
 
@@ -611,14 +631,22 @@ private fun SumBreakTileView(
     val popScale = remember { Animatable(1f) }
     LaunchedEffect(mergeFeedbackId) {
         if (mergeFeedbackId != null) {
-            popScale.snapTo(1.24f)
-            popScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            )
+            try {
+                popScale.snapTo(1.22f)
+                popScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            } finally {
+                withContext(NonCancellable) {
+                    if (popScale.value != 1f) {
+                        popScale.snapTo(1f)
+                    }
+                }
+            }
         }
     }
 
