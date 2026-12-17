@@ -587,6 +587,69 @@ class SumBreakRepository(
         }
     }
 
+    fun observeAppUpdateConfig(): Flow<AppUpdateConfig?> = flow {
+        val path = "appConfig/updates"
+        emitAll(
+            db.collection("appConfig").document("updates")
+                .snapshots()
+                .map { snapshot -> parseAppUpdateConfig(snapshot) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null) {
+                        handleFirestoreError(toLog, OperationType.GET, path)
+                    }
+                    emit(null)
+                }
+        )
+    }
+
+    suspend fun fetchAppUpdateConfig(): AppUpdateConfig? {
+        val path = "appConfig/updates"
+        return try {
+            val docRef = db.collection("appConfig").document("updates")
+            val serverSnap = kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                docRef.get(Source.SERVER).await()
+            }
+            if (serverSnap != null) {
+                parseAppUpdateConfig(serverSnap)
+            } else {
+                parseAppUpdateConfig(docRef.get(Source.DEFAULT).await())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
+        }
+    }
+
+    private fun parseAppUpdateConfig(snapshot: DocumentSnapshot?): AppUpdateConfig? {
+        if (snapshot == null || !snapshot.exists()) return null
+        val enabled = (snapshot.get("enabled") as? Boolean) ?: true
+        val latestCode = (snapshot.get("latestVersionCode") as? Number)?.toInt() ?: 0
+        val latestName = (snapshot.get("latestVersionName") as? String)?.trim().orEmpty()
+        val minSupported = (snapshot.get("minSupportedVersionCode") as? Number)?.toInt() ?: 0
+        val forceUpdate = (snapshot.get("forceUpdate") as? Boolean) ?: false
+        val title = (snapshot.get("title") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "Update Available"
+        val message = (snapshot.get("message") as? String)?.trim().orEmpty()
+        val downloadUrl = (snapshot.get("downloadUrl") as? String)?.trim().orEmpty()
+        return AppUpdateConfig(
+            enabled = enabled,
+            latestVersionCode = latestCode,
+            latestVersionName = latestName,
+            minSupportedVersionCode = minSupported,
+            forceUpdate = forceUpdate,
+            title = title,
+            message = message,
+            downloadUrl = downloadUrl,
+        )
+    }
+
     internal fun isYesterday(prevDate: String?, todayDate: String): Boolean {
         if (prevDate.isNullOrBlank()) return false
         return try {

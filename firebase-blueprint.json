@@ -166,6 +166,50 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Remote release metadata controlling in-app Update Available popups.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the update prompt is active."
+        },
+        "latestVersionCode": {
+          "type": "integer",
+          "description": "Latest published Android versionCode."
+        },
+        "latestVersionName": {
+          "type": "string",
+          "description": "Latest published human-readable versionName (e.g. 1.0.6)."
+        },
+        "minSupportedVersionCode": {
+          "type": "integer",
+          "description": "Versions below this code require mandatory update."
+        },
+        "forceUpdate": {
+          "type": "boolean",
+          "description": "If true, hides the Later button and requires updating."
+        },
+        "title": {
+          "type": "string",
+          "description": "Dialog headline shown to users."
+        },
+        "message": {
+          "type": "string",
+          "description": "Release notes or update instructions."
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS link to the GitHub Release or APK download page."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last config update."
+        }
+      }
     }
   },
   "firestore": {
@@ -186,6 +230,12 @@
         "$ref": "#/entities/DailyCompletion"
       },
       "description": "Per-user daily challenge completion records."
+    },
+    "/appConfig/{docId}": {
+      "schema": {
+        "$ref": "#/entities/AppUpdateConfig"
+      },
+      "description": "Read-only public app configuration documents (updates)."
     }
   }
 }

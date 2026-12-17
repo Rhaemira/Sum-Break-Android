@@ -149,4 +149,45 @@ class ExampleRobolectricTest {
     }
     assertEquals(com.example.ui.theme.AppThemeOption.entries.size, aliases.toSet().size)
   }
+
+  @Test
+  fun `widget providers handle deletion disabled and null intents safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val hub = com.example.widget.SumBreakWidgetProvider()
+    val daily = com.example.widget.DailyPulseWidgetProvider()
+    val quick = com.example.widget.QuickPlayWidgetProvider()
+
+    hub.onDeleted(context, intArrayOf(1, 2))
+    hub.onDisabled(context)
+    hub.onReceive(context, null)
+
+    daily.onDeleted(context, intArrayOf(3))
+    daily.onDisabled(context)
+    daily.onReceive(context, null)
+
+    quick.onDeleted(context, intArrayOf(4))
+    quick.onDisabled(context)
+    quick.onReceive(context, null)
+  }
+
+  @Test
+  fun `widget renderer keeps bitmaps compact and draws every icon theme cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val panel = com.example.widget.WidgetThemeRenderer.renderRoundedPanelBitmap(
+      context = context,
+      widthDp = 320,
+      heightDp = 160,
+      cornerRadiusDp = 24f,
+      topColor = androidx.compose.ui.graphics.Color.Black,
+      bottomColor = androidx.compose.ui.graphics.Color.DarkGray,
+      borderColor = androidx.compose.ui.graphics.Color.Gray,
+    )
+    assertTrue("Panel bitmap memory should stay compact (<300KB)", panel.allocationByteCount < 300_000)
+
+    com.example.ui.theme.AppThemeOption.entries.forEach { opt ->
+      val iconBmp = com.example.widget.WidgetThemeRenderer.renderThemedAppIconBitmap(context, opt, 28)
+      assertTrue(iconBmp.width in 48..96)
+      assertEquals(iconBmp.width, iconBmp.height)
+    }
+  }
 }

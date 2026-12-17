@@ -35,6 +35,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -140,7 +142,6 @@ class SumBreakViewModel(
     private var solverJob: Job? = null
     private var autoPlayJob: Job? = null
     private var deadEndCheckJob: Job? = null
-    private var iconSwitchJob: Job? = null
     private var lastAppliedIconTheme: AppThemeOption? = null
     private var feedbackCounter = 0L
     private var runCounter = 0L
@@ -153,22 +154,27 @@ class SumBreakViewModel(
             repository.ensureUserProfile(currentUserId, currentDisplayName)
         }
         viewModelScope.launch {
-            settings.collect { s ->
-                soundManager.isEnabled = s.soundEnabled
-                WidgetStateStore.updateAppearance(
-                    context = appContext,
-                    themeOption = s.themeOption,
-                    themeMode = s.themeMode,
-                    iconThemeOption = s.iconThemeOption,
-                )
-                SumBreakWidgetUpdater.updateAllWidgets(appContext)
-                if (lastAppliedIconTheme != s.iconThemeOption) {
-                    scheduleIconThemeUpdate(s.iconThemeOption)
+            settingsRepository.settingsFlow
+                .distinctUntilChanged()
+                .collect { s ->
+                    soundManager.isEnabled = s.soundEnabled
+                    WidgetStateStore.updateAppearance(
+                        context = appContext,
+                        themeOption = s.themeOption,
+                        themeMode = s.themeMode,
+                        iconThemeOption = s.iconThemeOption,
+                    )
+                    SumBreakWidgetUpdater.updateAllWidgets(appContext)
+                    if (lastAppliedIconTheme != s.iconThemeOption) {
+                        lastAppliedIconTheme = s.iconThemeOption
+                        withContext(Dispatchers.Default + NonCancellable) {
+                            AppIconManager.applyIconTheme(appContext, s.iconThemeOption)
+                        }
+                    }
+                    if (hasLoadedAnyBoard) {
+                        syncLiveActivityAndWidget()
+                    }
                 }
-                if (hasLoadedAnyBoard) {
-                    syncLiveActivityAndWidget()
-                }
-            }
         }
         viewModelScope.launch {
             combine(
@@ -199,18 +205,6 @@ class SumBreakViewModel(
             }
         }
         startTimerLoop()
-    }
-
-    private fun scheduleIconThemeUpdate(option: AppThemeOption) {
-        val immediate = lastAppliedIconTheme == null
-        iconSwitchJob?.cancel()
-        iconSwitchJob = viewModelScope.launch {
-            if (!immediate) {
-                delay(450L)
-            }
-            lastAppliedIconTheme = option
-            AppIconManager.applyIconTheme(appContext, option)
-        }
     }
 
     fun hasActiveBoard(): Boolean = hasLoadedAnyBoard
@@ -1009,7 +1003,6 @@ class SumBreakViewModel(
         solverJob?.cancel()
         autoPlayJob?.cancel()
         deadEndCheckJob?.cancel()
-        iconSwitchJob?.cancel()
     }
 
     private companion object {

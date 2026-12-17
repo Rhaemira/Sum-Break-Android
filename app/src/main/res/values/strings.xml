@@ -61,4 +61,16 @@
     <string name="widget_preset_4x4">4×4\nTactical</string>
     <string name="widget_preset_5x5">5×5\nWild ×2</string>
     <string name="widget_preset_6x6">6×6\nMaster</string>
+    <string name="update_dialog_default_title">Update Available</string>
+    <string name="update_dialog_default_message">A newer version of Sum Break is ready with fixes, sharper visuals, and smoother gameplay.</string>
+    <string name="update_dialog_mandatory_message">This version of Sum Break is no longer supported. Please update to continue playing.</string>
+    <string name="update_action_now">Update Now</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_latest_badge">New Release</string>
+    <string name="update_no_url_hint">Download the latest APK release from your distribution link.</string>
+    <string name="update_browser_error">Unable to open browser link.</string>
+    <string name="settings_check_updates">Check for Updates</string>
+    <string name="settings_updates_checking">Checking…</string>
+    <string name="settings_updates_up_to_date">You\'re on the latest version (v%1$s).</string>
+    <string name="settings_updates_unavailable">Could not check updates right now. Try again when online.</string>
 </resources>

@@ -116,6 +116,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SYNC_ICON_WITH_THEME] = sync
             if (sync) {
                 prefs[Keys.ICON_THEME] = currentTheme.id
+            } else if (prefs[Keys.ICON_THEME] == null) {
+                prefs[Keys.ICON_THEME] = currentTheme.id
             }
         }
     }

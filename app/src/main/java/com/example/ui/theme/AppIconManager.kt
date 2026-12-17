@@ -10,8 +10,10 @@ import android.content.pm.PackageManager
  */
 object AppIconManager {
 
+    private const val DEFAULT_ENABLED_ALIAS = "com.example.LauncherObsidian"
+
     private val aliasMap: Map<AppThemeOption, String> = mapOf(
-        AppThemeOption.OBSIDIAN to "com.example.LauncherObsidian",
+        AppThemeOption.OBSIDIAN to DEFAULT_ENABLED_ALIAS,
         AppThemeOption.TWILIGHT to "com.example.LauncherTwilight",
         AppThemeOption.GRAPHITE to "com.example.LauncherGraphite",
         AppThemeOption.EMERALD to "com.example.LauncherEmerald",
@@ -22,46 +24,64 @@ object AppIconManager {
     )
 
     fun aliasNameFor(option: AppThemeOption): String =
-        aliasMap[option] ?: "com.example.LauncherObsidian"
+        aliasMap[option] ?: DEFAULT_ENABLED_ALIAS
 
     fun allAliasNames(): Collection<String> = aliasMap.values
 
-    fun applyIconTheme(context: Context, option: AppThemeOption) {
-        val pm = context.packageManager ?: return
+    internal fun isAliasEffectivelyEnabled(aliasName: String, componentEnabledState: Int): Boolean {
+        return when (componentEnabledState) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> aliasName == DEFAULT_ENABLED_ALIAS
+            else -> false
+        }
+    }
+
+    fun applyIconTheme(context: Context, option: AppThemeOption): Boolean {
+        val pm = context.packageManager ?: return false
         val pkg = context.packageName
         val targetAlias = aliasNameFor(option)
-
-        // Check if already active to avoid unnecessary launcher cache invalidation
         val targetComponent = ComponentName(pkg, targetAlias)
-        val currentState = runCatching { pm.getComponentEnabledSetting(targetComponent) }.getOrNull()
-        val targetAlreadyEnabled = currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        val anyOtherEnabled = aliasMap.values.any { alias ->
-            if (alias == targetAlias) false
-            else {
-                val st = runCatching { pm.getComponentEnabledSetting(ComponentName(pkg, alias)) }.getOrNull()
-                st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }
-        }
-        if (targetAlreadyEnabled && !anyOtherEnabled) return
 
-        // Enable target alias first so there is never a window where zero launcher icons exist
-        runCatching {
-            pm.setComponentEnabledSetting(
-                targetComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-        }
-        aliasMap.values.forEach { alias ->
-            if (alias != targetAlias) {
-                runCatching {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(pkg, alias),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP,
-                    )
-                }
+        val currentTargetState = runCatching {
+            pm.getComponentEnabledSetting(targetComponent)
+        }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+
+        val targetAlreadyActive = isAliasEffectivelyEnabled(targetAlias, currentTargetState)
+        val otherEnabledAliases = aliasMap.values.filter { alias ->
+            if (alias == targetAlias) {
+                false
+            } else {
+                val st = runCatching {
+                    pm.getComponentEnabledSetting(ComponentName(pkg, alias))
+                }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                isAliasEffectivelyEnabled(alias, st)
             }
         }
+
+        if (targetAlreadyActive && otherEnabledAliases.isEmpty()) {
+            return false
+        }
+
+        // Enable target alias first so the launcher always sees at least one active entry
+        if (!targetAlreadyActive) {
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    targetComponent,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
+
+        otherEnabledAliases.forEach { alias ->
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkg, alias),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
+        return true
     }
 }

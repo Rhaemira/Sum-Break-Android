@@ -50,3 +50,58 @@ data class DailyCompletion(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class AppUpdateConfig(
+    val enabled: Boolean = true,
+    val latestVersionCode: Int = 0,
+    val latestVersionName: String = "",
+    val minSupportedVersionCode: Int = 0,
+    val forceUpdate: Boolean = false,
+    val title: String = "Update Available",
+    val message: String = "",
+    val downloadUrl: String = "",
+) {
+    fun isMandatoryFor(currentVersionCode: Int): Boolean =
+        enabled && (forceUpdate || minSupportedVersionCode > currentVersionCode)
+
+    fun isUpdateAvailableFor(
+        currentVersionCode: Int,
+        currentVersionName: String,
+    ): Boolean {
+        if (!enabled) return false
+        if (minSupportedVersionCode > currentVersionCode) return true
+        if (latestVersionCode > 0) return latestVersionCode > currentVersionCode
+        if (latestVersionName.isNotBlank()) {
+            return compareVersionNames(latestVersionName, currentVersionName) > 0
+        }
+        return false
+    }
+
+    fun sanitizedDownloadUrl(): String? {
+        val trimmed = downloadUrl.trim()
+        if (trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        return null
+    }
+
+    companion object {
+        fun compareVersionNames(remote: String, current: String): Int {
+            val remoteParts = remote.trim().removePrefix("v").removePrefix("V")
+                .split('.').map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
+            val currentParts = current.trim().removePrefix("v").removePrefix("V")
+                .split('.').map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
+            val maxLen = maxOf(remoteParts.size, currentParts.size)
+            for (i in 0 until maxLen) {
+                val r = remoteParts.getOrElse(i) { 0 }
+                val c = currentParts.getOrElse(i) { 0 }
+                if (r != c) return r.compareTo(c)
+            }
+            return 0
+        }
+    }
+}

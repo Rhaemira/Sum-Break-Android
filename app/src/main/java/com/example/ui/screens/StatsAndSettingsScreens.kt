@@ -86,8 +86,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppUpdateConfig
 import com.example.data.DailyCompletion
 import com.example.data.LevelProgress
 import com.example.data.PlayerSettings
@@ -100,6 +103,8 @@ import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.paletteForTheme
 import com.example.viewmodel.UiState
+import com.example.widget.WidgetThemeRenderer
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -348,11 +353,14 @@ fun SettingsScreen(
     onResetAllProgress: () -> Unit,
     onDeleteAccountAndData: () -> Unit,
     onSignOut: () -> Unit,
+    updateAvailableConfig: AppUpdateConfig? = null,
+    onCheckForUpdates: (suspend () -> String?)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSumBreakPalette.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
     val previewDark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -361,6 +369,8 @@ fun SettingsScreen(
     }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var updateCheckMessage by remember { mutableStateOf<String?>(null) }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -613,9 +623,7 @@ fun SettingsScreen(
                     ) {
                         rowIcons.forEach { iconOpt ->
                             val selected = settings.iconThemeOption == iconOpt
-                            val iconPalette = remember(iconOpt) {
-                                paletteForTheme(iconOpt, darkTheme = true)
-                            }
+                            val spec = remember(iconOpt) { WidgetThemeRenderer.iconVisualSpec(iconOpt) }
                             Surface(
                                 onClick = { onSelectIconTheme(iconOpt) },
                                 shape = RoundedCornerShape(14.dp),
@@ -635,30 +643,55 @@ fun SettingsScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(Brush.linearGradient(listOf(iconPalette.bgTop, iconPalette.accentSoft)))
-                                            .border(1.dp, iconPalette.accent.copy(alpha = 0.7f), RoundedCornerShape(9.dp)),
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(spec.bgStartArgb), Color(spec.bgEndArgb))
+                                                )
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = Color.White.copy(alpha = 0.22f),
+                                                shape = RoundedCornerShape(10.dp),
+                                            ),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(RoundedCornerShape(2.dp))
-                                                    .background(iconPalette.accent),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(RoundedCornerShape(2.dp))
-                                                    .background(iconPalette.secondary),
-                                            )
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(RoundedCornerShape(2.5.dp))
+                                                        .background(Color(spec.tileTopLeftArgb)),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(RoundedCornerShape(2.5.dp))
+                                                        .background(Color(spec.tileTopRightArgb)),
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(RoundedCornerShape(2.5.dp))
+                                                        .background(Color(spec.tileBottomLeftArgb)),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(RoundedCornerShape(2.5.dp))
+                                                        .background(Color(spec.tileBottomRightArgb)),
+                                                )
+                                            }
                                         }
                                     }
                                     Text(
                                         text = iconOpt.title,
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) palette.accent else palette.textSecondary,
                                         maxLines = 1,
                                     )
@@ -931,6 +964,106 @@ fun SettingsScreen(
                 }
             }
         }
+        if (onCheckForUpdates != null) {
+            val hasPendingUpdate = updateAvailableConfig?.isUpdateAvailableFor(
+                BuildConfig.VERSION_CODE,
+                BuildConfig.VERSION_NAME,
+            ) == true
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(
+                    width = if (hasPendingUpdate) 1.5.dp else 1.dp,
+                    color = if (hasPendingUpdate) palette.accent.copy(alpha = 0.65f) else palette.outline,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = if (hasPendingUpdate) palette.accent else palette.textSecondary,
+                            )
+                            Column {
+                                Text(
+                                    text = if (hasPendingUpdate) {
+                                        "Update Available"
+                                    } else {
+                                        "App Version"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = if (hasPendingUpdate) {
+                                        val latest = updateAvailableConfig?.latestVersionName?.ifBlank {
+                                            "Build ${updateAvailableConfig.latestVersionCode}"
+                                        } ?: ""
+                                        "v${BuildConfig.VERSION_NAME} → v${latest.removePrefix("v")}"
+                                    } else {
+                                        "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasPendingUpdate) palette.accent else palette.textSecondary,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!isCheckingUpdates) {
+                                    scope.launch {
+                                        isCheckingUpdates = true
+                                        updateCheckMessage = null
+                                        updateCheckMessage = onCheckForUpdates.invoke()
+                                        isCheckingUpdates = false
+                                    }
+                                }
+                            },
+                            enabled = !isCheckingUpdates,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (hasPendingUpdate) palette.accent else palette.outline,
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("check_updates_button"),
+                        ) {
+                            Text(
+                                text = when {
+                                    isCheckingUpdates -> stringResource(R.string.settings_updates_checking)
+                                    hasPendingUpdate -> stringResource(R.string.update_action_now)
+                                    else -> stringResource(R.string.settings_check_updates)
+                                },
+                                color = if (hasPendingUpdate) palette.accent else palette.textPrimary,
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = updateCheckMessage != null) {
+                        Text(
+                            text = updateCheckMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
         Text(
             text = "Sum Break v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.labelMedium,

@@ -297,3 +297,39 @@ test("Authenticated owner: can delete own levelProgress, dailyCompletions, and u
   );
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
+
+test("AppConfig updates doc: readable by anyone, other docIds/list/writes rejected", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("appConfig").doc("updates").set({
+      enabled: true,
+      latestVersionCode: 6,
+      latestVersionName: "1.0.5",
+      forceUpdate: false,
+      title: "Update Available",
+      message: "New version is ready.",
+      downloadUrl: "https://github.com/example/sumbreak/releases/latest",
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  await assertSucceeds(unauthDb.collection("appConfig").doc("updates").get());
+  await assertSucceeds(aliceDb.collection("appConfig").doc("updates").get());
+
+  // Other document IDs, collection listing, and all client writes must fail
+  await assertFails(aliceDb.collection("appConfig").doc("secrets").get());
+  await assertFails(aliceDb.collection("appConfig").get());
+  await assertFails(
+    aliceDb.collection("appConfig").doc("updates").set({
+      enabled: false,
+      latestVersionCode: 99,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("appConfig").doc("updates").update({
+      downloadUrl: "https://evil.example.com",
+    })
+  );
+  await assertFails(aliceDb.collection("appConfig").doc("updates").delete());
+});

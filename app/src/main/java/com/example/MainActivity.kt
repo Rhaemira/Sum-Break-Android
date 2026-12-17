@@ -55,7 +55,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -69,11 +72,13 @@ import androidx.navigation.compose.rememberNavController
 import com.example.audio.SoundEffectsManager
 import com.example.auth.AuthScreen
 import com.example.auth.signOutUser
+import com.example.data.AppUpdateConfig
 import com.example.data.PlayerSettings
 import com.example.data.SettingsRepository
 import com.example.data.SumBreakRepository
 import com.example.engine.Difficulty
 import com.example.engine.ReplicatedWorkerPool
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.EndlessScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
@@ -88,6 +93,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_ENDLESS = "endless"
@@ -209,6 +215,43 @@ fun AppNavigation(
         onDispose { auth.removeAuthStateListener(listener) }
     }
 
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val updateRepository = remember(context) { SumBreakRepository(context.applicationContext) }
+    val liveUpdateConfig by updateRepository.observeAppUpdateConfig()
+        .collectAsStateWithLifecycle(initialValue = null)
+    var activeUpdateConfig by remember { mutableStateOf<AppUpdateConfig?>(null) }
+    var dismissedUpdateKey by remember { mutableStateOf<String?>(null) }
+    var manualOpenUpdateDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(liveUpdateConfig) {
+        activeUpdateConfig = liveUpdateConfig
+    }
+
+    DisposableEffect(lifecycleOwner, updateRepository) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    val fresh = updateRepository.fetchAppUpdateConfig()
+                    if (fresh != null) {
+                        activeUpdateConfig = fresh
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val updateAvailable = activeUpdateConfig?.isUpdateAvailableFor(
+        currentVersionCode = BuildConfig.VERSION_CODE,
+        currentVersionName = BuildConfig.VERSION_NAME,
+    ) == true
+    val isMandatoryUpdate = activeUpdateConfig?.isMandatoryFor(BuildConfig.VERSION_CODE) == true
+    val updateKey = activeUpdateConfig?.let {
+        "${it.latestVersionCode}:${it.latestVersionName}:${it.minSupportedVersionCode}:${it.forceUpdate}"
+    }
+
     val user = currentUser
     if (user == null) {
         AuthScreen(
@@ -222,8 +265,39 @@ fun AppNavigation(
                 userEmail = user.email,
                 pendingLaunchRequest = pendingLaunchRequest,
                 onConsumeLaunchRequest = onConsumeLaunchRequest,
+                updateAvailableConfig = activeUpdateConfig,
+                onCheckForUpdates = {
+                    val fresh = updateRepository.fetchAppUpdateConfig()
+                    if (fresh != null) {
+                        activeUpdateConfig = fresh
+                    }
+                    val candidate = fresh ?: activeUpdateConfig
+                    when {
+                        candidate == null -> context.getString(R.string.settings_updates_unavailable)
+                        candidate.isUpdateAvailableFor(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME) -> {
+                            manualOpenUpdateDialog = true
+                            null
+                        }
+                        else -> context.getString(R.string.settings_updates_up_to_date, BuildConfig.VERSION_NAME)
+                    }
+                },
             )
         }
+    }
+
+    val updateSnapshot = activeUpdateConfig
+    if (updateSnapshot != null &&
+        updateAvailable &&
+        (isMandatoryUpdate || manualOpenUpdateDialog || dismissedUpdateKey != updateKey)
+    ) {
+        UpdateAvailableDialog(
+            config = updateSnapshot,
+            isMandatory = isMandatoryUpdate,
+            onDismiss = {
+                manualOpenUpdateDialog = false
+                dismissedUpdateKey = updateKey
+            },
+        )
     }
 }
 
@@ -234,6 +308,8 @@ private fun AuthenticatedAppShell(
     userEmail: String?,
     pendingLaunchRequest: LaunchRequest?,
     onConsumeLaunchRequest: () -> Unit,
+    updateAvailableConfig: AppUpdateConfig?,
+    onCheckForUpdates: suspend () -> String?,
 ) {
     val context = LocalContext.current
     val palette = LocalSumBreakPalette.current
@@ -524,6 +600,8 @@ private fun AuthenticatedAppShell(
                                     onSignOut = {
                                         signOutUser(context, credentialManager, scope)
                                     },
+                                    updateAvailableConfig = updateAvailableConfig,
+                                    onCheckForUpdates = onCheckForUpdates,
                                 )
                             }
                         }

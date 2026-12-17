@@ -10,9 +10,9 @@ import com.example.engine.Difficulty
 object SumBreakWidgetUpdater {
     fun updateAllWidgets(context: Context) {
         val appContext = context.applicationContext
-        SumBreakWidgetProvider.updateAllWidgets(appContext)
-        DailyPulseWidgetProvider.updateAllWidgets(appContext)
-        QuickPlayWidgetProvider.updateAllWidgets(appContext)
+        runCatching { SumBreakWidgetProvider.updateAllWidgets(appContext) }
+        runCatching { DailyPulseWidgetProvider.updateAllWidgets(appContext) }
+        runCatching { QuickPlayWidgetProvider.updateAllWidgets(appContext) }
     }
 
     fun launchPendingIntent(

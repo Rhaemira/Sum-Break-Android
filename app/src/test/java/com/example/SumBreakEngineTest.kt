@@ -141,4 +141,75 @@ class SumBreakEngineTest {
             deadBoard.hasParityOrMinimumDeadEnd(),
         )
     }
+
+    @Test
+    fun appUpdateConfigEvaluatesVersionCodeVersionNameMandatoryAndUrls() {
+        val disabled = com.example.data.AppUpdateConfig(
+            enabled = false,
+            latestVersionCode = 99,
+            latestVersionName = "9.9.9",
+        )
+        assertFalse(disabled.isUpdateAvailableFor(6, "1.0.5"))
+        assertFalse(disabled.isMandatoryFor(6))
+
+        val byCode = com.example.data.AppUpdateConfig(
+            enabled = true,
+            latestVersionCode = 7,
+            latestVersionName = "1.0.6",
+            downloadUrl = "https://github.com/example/sumbreak/releases/latest",
+        )
+        assertTrue(byCode.isUpdateAvailableFor(6, "1.0.5"))
+        assertFalse(byCode.isUpdateAvailableFor(7, "1.0.6"))
+        assertFalse(byCode.isMandatoryFor(6))
+        assertEquals(
+            "https://github.com/example/sumbreak/releases/latest",
+            byCode.sanitizedDownloadUrl(),
+        )
+
+        val byNameOnly = com.example.data.AppUpdateConfig(
+            enabled = true,
+            latestVersionCode = 0,
+            latestVersionName = "v1.0.10",
+            downloadUrl = "javascript:alert(1)",
+        )
+        assertTrue(byNameOnly.isUpdateAvailableFor(6, "1.0.5"))
+        assertFalse(byNameOnly.isUpdateAvailableFor(6, "1.0.10"))
+        assertEquals(null, byNameOnly.sanitizedDownloadUrl())
+
+        val forced = com.example.data.AppUpdateConfig(
+            enabled = true,
+            latestVersionCode = 7,
+            minSupportedVersionCode = 7,
+            forceUpdate = false,
+        )
+        assertTrue(forced.isMandatoryFor(6))
+        assertFalse(forced.isMandatoryFor(7))
+    }
+
+    @Test
+    fun appIconManagerAndRendererProduceDistinctThemeSpecs() {
+        assertTrue(
+            com.example.ui.theme.AppIconManager.isAliasEffectivelyEnabled(
+                "com.example.LauncherObsidian",
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            )
+        )
+        assertFalse(
+            com.example.ui.theme.AppIconManager.isAliasEffectivelyEnabled(
+                "com.example.LauncherCrimson",
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            )
+        )
+        assertTrue(
+            com.example.ui.theme.AppIconManager.isAliasEffectivelyEnabled(
+                "com.example.LauncherCrimson",
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            )
+        )
+
+        val specs = com.example.ui.theme.AppThemeOption.entries.map {
+            com.example.widget.WidgetThemeRenderer.iconVisualSpec(it)
+        }
+        assertEquals(8, specs.toSet().size)
+    }
 }

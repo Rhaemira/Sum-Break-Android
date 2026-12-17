@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import com.example.LaunchContract
@@ -18,18 +20,49 @@ class DailyPulseWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         appWidgetIds.forEach { appWidgetId ->
-            updateSingleWidget(context, appWidgetManager, appWidgetId)
+            runCatching {
+                updateSingleWidget(context.applicationContext, appWidgetManager, appWidgetId)
+            }.onFailure { err ->
+                Log.w(TAG, "Failed updating daily widget $appWidgetId", err)
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        runCatching { super.onDeleted(context, appWidgetIds) }
+    }
+
+    override fun onDisabled(context: Context) {
+        runCatching { super.onDisabled(context) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        runCatching {
+            if (intent != null) super.onReceive(context, intent)
+        }.onFailure { err ->
+            Log.w(TAG, "Error handling daily widget broadcast ${intent?.action}", err)
         }
     }
 
     companion object {
+        private const val TAG = "DailyPulseWidget"
+
         fun updateAllWidgets(context: Context) {
-            val appContext = context.applicationContext
-            val manager = AppWidgetManager.getInstance(appContext) ?: return
-            val componentName = ComponentName(appContext, DailyPulseWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(componentName)
-            ids.forEach { appWidgetId ->
-                updateSingleWidget(appContext, manager, appWidgetId)
+            runCatching {
+                val appContext = context.applicationContext
+                val manager = AppWidgetManager.getInstance(appContext) ?: return
+                val componentName = ComponentName(appContext, DailyPulseWidgetProvider::class.java)
+                val ids = manager.getAppWidgetIds(componentName)
+                if (ids.isEmpty()) return
+                ids.forEach { appWidgetId ->
+                    runCatching {
+                        updateSingleWidget(appContext, manager, appWidgetId)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed updating daily widget $appWidgetId", err)
+                    }
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed enumerating daily widgets", err)
             }
         }
 

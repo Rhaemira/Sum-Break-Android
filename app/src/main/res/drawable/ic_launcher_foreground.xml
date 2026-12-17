@@ -1,8 +1,104 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="68dp"
-        android:height="68dp"
-        android:drawable="@drawable/ic_launcher_fg_art"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle glass board tray inside adaptive safe zone -->
+    <path
+        android:fillColor="#041024"
+        android:fillAlpha="0.52"
+        android:pathData="M35,27 L73,27 A8,8 0 0,1 81,35 L81,73 A8,8 0 0,1 73,81 L35,81 A8,8 0 0,1 27,73 L27,35 A8,8 0 0,1 35,27 Z"
+        android:strokeWidth="0.9"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.20" />
+
+    <!-- Tile 1 (Top-Left: 2) Shadow + Face + Sheen -->
+    <path
+        android:fillColor="#021830"
+        android:fillAlpha="0.55"
+        android:pathData="M35.5,31.4 L46.5,31.4 A5.5,5.5 0 0,1 52,36.9 L52,47.9 A5.5,5.5 0 0,1 46.5,53.4 L35.5,53.4 A5.5,5.5 0 0,1 30,47.9 L30,36.9 A5.5,5.5 0 0,1 35.5,31.4 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M35.5,30 L46.5,30 A5.5,5.5 0 0,1 52,35.5 L52,46.5 A5.5,5.5 0 0,1 46.5,52 L35.5,52 A5.5,5.5 0 0,1 30,46.5 L30,35.5 A5.5,5.5 0 0,1 35.5,30 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.28"
+        android:pathData="M35.5,30.5 L46.5,30.5 A5,5 0 0,1 51.5,35.5 L51.5,37.2 L30.5,37.2 L30.5,35.5 A5,5 0 0,1 35.5,30.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38.0,38.8 C38.0,35.8 44.2,35.8 44.2,38.9 C44.2,41.2 37.8,43.5 37.8,45.6 L44.3,45.6"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Tile 2 (Top-Right: 2) Shadow + Face + Sheen -->
+    <path
+        android:fillColor="#021830"
+        android:fillAlpha="0.55"
+        android:pathData="M61.5,31.4 L72.5,31.4 A5.5,5.5 0 0,1 78,36.9 L78,47.9 A5.5,5.5 0 0,1 72.5,53.4 L61.5,53.4 A5.5,5.5 0 0,1 56,47.9 L56,36.9 A5.5,5.5 0 0,1 61.5,31.4 Z" />
+    <path
+        android:fillColor="#0EA5E9"
+        android:pathData="M61.5,30 L72.5,30 A5.5,5.5 0 0,1 78,35.5 L78,46.5 A5.5,5.5 0 0,1 72.5,52 L61.5,52 A5.5,5.5 0 0,1 56,46.5 L56,35.5 A5.5,5.5 0 0,1 61.5,30 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.24"
+        android:pathData="M61.5,30.5 L72.5,30.5 A5,5 0 0,1 77.5,35.5 L77.5,37.2 L56.5,37.2 L56.5,35.5 A5,5 0 0,1 61.5,30.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M64.0,38.8 C64.0,35.8 70.2,35.8 70.2,38.9 C70.2,41.2 63.8,43.5 63.8,45.6 L70.3,45.6"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Tile 3 (Bottom-Left: +) Shadow + Face + Sheen -->
+    <path
+        android:fillColor="#021830"
+        android:fillAlpha="0.55"
+        android:pathData="M35.5,57.4 L46.5,57.4 A5.5,5.5 0 0,1 52,62.9 L52,73.9 A5.5,5.5 0 0,1 46.5,79.4 L35.5,79.4 A5.5,5.5 0 0,1 30,73.9 L30,62.9 A5.5,5.5 0 0,1 35.5,57.4 Z" />
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M35.5,56 L46.5,56 A5.5,5.5 0 0,1 52,61.5 L52,72.5 A5.5,5.5 0 0,1 46.5,78 L35.5,78 A5.5,5.5 0 0,1 30,72.5 L30,61.5 A5.5,5.5 0 0,1 35.5,56 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.22"
+        android:pathData="M35.5,56.5 L46.5,56.5 A5,5 0 0,1 51.5,61.5 L51.5,63.2 L30.5,63.2 L30.5,61.5 A5,5 0 0,1 35.5,56.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,63 L41,71 M37,67 L45,67"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Tile 4 (Bottom-Right Hero: 4) Shadow + Face + Sheen -->
+    <path
+        android:fillColor="#021830"
+        android:fillAlpha="0.55"
+        android:pathData="M61.5,57.4 L72.5,57.4 A5.5,5.5 0 0,1 78,62.9 L78,73.9 A5.5,5.5 0 0,1 72.5,79.4 L61.5,79.4 A5.5,5.5 0 0,1 56,73.9 L56,62.9 A5.5,5.5 0 0,1 61.5,57.4 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M61.5,56 L72.5,56 A5.5,5.5 0 0,1 78,61.5 L78,72.5 A5.5,5.5 0 0,1 72.5,78 L61.5,78 A5.5,5.5 0 0,1 56,72.5 L56,61.5 A5.5,5.5 0 0,1 61.5,56 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M61.5,56.5 L72.5,56.5 A5,5 0 0,1 77.5,61.5 L77.5,63.2 L56.5,63.2 L56.5,61.5 A5,5 0 0,1 61.5,56.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68.8,71.5 L68.8,62.5 L63.3,68.4 L71.1,68.4"
+        android:strokeWidth="2.5"
+        android:strokeColor="#1F1200"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Central Fusion Spark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M54,44.5 L57.5,50.5 L63.5,54 L57.5,57.5 L54,63.5 L50.5,57.5 L44.5,54 L50.5,50.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,47.5 L56.2,51.8 L60.5,54 L56.2,56.2 L54,60.5 L51.8,56.2 L47.5,54 L51.8,51.8 Z" />
+</vector>

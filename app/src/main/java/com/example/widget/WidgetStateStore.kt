@@ -67,9 +67,9 @@ object WidgetStateStore {
     private const val KEY_THEME_MODE = "widget_theme_mode"
     private const val KEY_ICON_THEME_OPTION = "widget_icon_theme_option"
 
-    fun read(context: Context): WidgetSnapshot {
+    fun read(context: Context): WidgetSnapshot = runCatching {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return WidgetSnapshot(
+        WidgetSnapshot(
             dailyClearedDateKey = prefs.getString(KEY_DAILY_CLEARED_DATE, "") ?: "",
             dailyStreak = prefs.getInt(KEY_DAILY_STREAK, 0),
             totalStars = prefs.getInt(KEY_TOTAL_STARS, 0),
@@ -92,7 +92,7 @@ object WidgetStateStore {
             iconThemeOptionId = prefs.getString(KEY_ICON_THEME_OPTION, AppThemeOption.OBSIDIAN.id)
                 ?: AppThemeOption.OBSIDIAN.id,
         )
-    }
+    }.getOrElse { WidgetSnapshot() }
 
     fun resolveWidgetTheme(
         context: Context,
