@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 enum class ThemeMode(
     val id: String,
@@ -147,6 +148,9 @@ val VioletDark = Color(0xFF7C3AED)
 val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFFB3C0DD)
 val TextMuted = Color(0xFF7786AB)
+
+fun contrastOn(background: Color): Color =
+    if (background.luminance() > 0.45f) Color(0xFF111115) else Color(0xFFFFFFFF)
 
 fun paletteForTheme(
     option: AppThemeOption,

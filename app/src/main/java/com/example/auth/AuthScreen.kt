@@ -66,7 +66,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
 import com.example.live.LiveActivityManager
 import com.example.ui.theme.LocalSumBreakPalette
-import com.example.widget.SumBreakWidgetProvider
+import com.example.widget.SumBreakWidgetUpdater
 import com.example.widget.WidgetStateStore
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -107,16 +107,20 @@ fun attemptAutoSignIn(
     val existingUser = Firebase.auth.currentUser
     if (existingUser != null) {
         scope.launch {
-            // Confirm user still exists in Firebase Auth (not deleted from console)
+            // Confirm user still exists in Firebase Auth; never sign out just for being offline
             try {
                 existingUser.reload().await()
                 onAuthSuccess()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: com.google.firebase.auth.FirebaseAuthInvalidUserException) {
+                Log.w("Auth", "Stored auth user no longer valid: ${e.errorCode}")
                 Firebase.auth.signOut()
                 clearLocalSessionArtifacts(context)
                 onUnauthenticated()
+            } catch (e: Exception) {
+                Log.i("Auth", "Offline or transient reload error; keeping active session: ${e.message}")
+                onAuthSuccess()
             }
         }
         return
@@ -201,8 +205,8 @@ fun onGoogleSignInClicked(
 
 suspend fun clearLocalSessionArtifacts(context: Context) {
     val appCtx = context.applicationContext
-    WidgetStateStore.clear(appCtx)
-    SumBreakWidgetProvider.updateAllWidgets(appCtx)
+    WidgetStateStore.clearStatsAndBoard(appCtx)
+    SumBreakWidgetUpdater.updateAllWidgets(appCtx)
     LiveActivityManager.cancel(appCtx)
     LiveActivityManager.clearDismissal(appCtx)
     runCatching {

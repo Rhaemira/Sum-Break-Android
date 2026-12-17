@@ -26,9 +26,10 @@ import com.example.engine.ReplicatedWorkerPool
 import com.example.engine.SolveResult
 import com.example.engine.SolverTelemetry
 import com.example.live.LiveActivityManager
+import com.example.ui.theme.AppIconManager
 import com.example.ui.theme.AppThemeOption
 import com.example.ui.theme.ThemeMode
-import com.example.widget.SumBreakWidgetProvider
+import com.example.widget.SumBreakWidgetUpdater
 import com.example.widget.WidgetStateStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -139,6 +140,8 @@ class SumBreakViewModel(
     private var solverJob: Job? = null
     private var autoPlayJob: Job? = null
     private var deadEndCheckJob: Job? = null
+    private var iconSwitchJob: Job? = null
+    private var lastAppliedIconTheme: AppThemeOption? = null
     private var feedbackCounter = 0L
     private var runCounter = 0L
     private var currentRunId = "run_0"
@@ -152,6 +155,16 @@ class SumBreakViewModel(
         viewModelScope.launch {
             settings.collect { s ->
                 soundManager.isEnabled = s.soundEnabled
+                WidgetStateStore.updateAppearance(
+                    context = appContext,
+                    themeOption = s.themeOption,
+                    themeMode = s.themeMode,
+                    iconThemeOption = s.iconThemeOption,
+                )
+                SumBreakWidgetUpdater.updateAllWidgets(appContext)
+                if (lastAppliedIconTheme != s.iconThemeOption) {
+                    scheduleIconThemeUpdate(s.iconThemeOption)
+                }
                 if (hasLoadedAnyBoard) {
                     syncLiveActivityAndWidget()
                 }
@@ -181,21 +194,39 @@ class SumBreakViewModel(
                         levelsCompleted = levelsDone,
                         totalScore = stats?.totalScore ?: 0L,
                     )
-                    SumBreakWidgetProvider.updateAllWidgets(appContext)
+                    SumBreakWidgetUpdater.updateAllWidgets(appContext)
                 }
             }
         }
         startTimerLoop()
     }
 
+    private fun scheduleIconThemeUpdate(option: AppThemeOption) {
+        val immediate = lastAppliedIconTheme == null
+        iconSwitchJob?.cancel()
+        iconSwitchJob = viewModelScope.launch {
+            if (!immediate) {
+                delay(450L)
+            }
+            lastAppliedIconTheme = option
+            AppIconManager.applyIconTheme(appContext, option)
+        }
+    }
+
     fun hasActiveBoard(): Boolean = hasLoadedAnyBoard
 
     fun setInGameScreen(active: Boolean) {
         isInGameScreen = active
-        if (active && hasLoadedAnyBoard) {
+        if (!active) {
+            autoPlayJob?.cancel()
+            if (_gameState.value.isAutoPlayingSolution) {
+                _gameState.update { it.copy(isAutoPlayingSolution = false) }
+            }
+            if (_gameState.value.victory != null) {
+                LiveActivityManager.cancel(appContext)
+            }
+        } else if (hasLoadedAnyBoard) {
             syncLiveActivityAndWidget()
-        } else if (!active && _gameState.value.victory != null) {
-            LiveActivityManager.cancel(appContext)
         }
     }
 
@@ -245,7 +276,7 @@ class SumBreakViewModel(
             while (isActive) {
                 delay(1000L)
                 val current = _gameState.value
-                if (current.victory == null && !current.isDeadEnd && !current.isAutoPlayingSolution) {
+                if (isInGameScreen && current.victory == null && !current.isDeadEnd && !current.isAutoPlayingSolution) {
                     _gameState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
                 }
             }
@@ -523,6 +554,8 @@ class SumBreakViewModel(
         val state = _gameState.value
         val steps = state.deadEndRewindSteps ?: return
         if (steps <= 0 || steps > state.undoStack.size) return
+        solverJob?.cancel()
+        autoPlayJob?.cancel()
         deadEndCheckJob?.cancel()
         val targetIdx = state.undoStack.size - steps
         val targetSnap = state.undoStack[targetIdx]
@@ -542,6 +575,9 @@ class SumBreakViewModel(
                 deadEndRewindSteps = null,
                 deadEndDismissed = false,
                 isAnalyzingDeadEnd = false,
+                solutionMoves = null,
+                solutionStepIndex = 0,
+                isAutoPlayingSolution = false,
                 isDeadEnd = targetSnap.board.isDeadEnd(),
             )
         }
@@ -571,7 +607,6 @@ class SumBreakViewModel(
             when (evaluation) {
                 is HintEvaluation.MoveHint -> {
                     soundManager.playHintPing()
-                    repository.recordHintUsed(currentUserId)
                     val move = evaluation.move
                     val fromV = state.board.get(move.from)
                     val toV = state.board.get(move.to)
@@ -586,6 +621,9 @@ class SumBreakViewModel(
                             hintsUsedInRun = it.hintsUsedInRun + 1,
                             hintMessage = summary,
                         )
+                    }
+                    viewModelScope.launch {
+                        repository.recordHintUsed(currentUserId)
                     }
                 }
                 is HintEvaluation.DeadEndUndoAdvice -> {
@@ -640,10 +678,20 @@ class SumBreakViewModel(
             }
 
             var solveFromScratch = false
-            var result = workerPool.solveParallel(state.board, workers, "Full Solution")
+            var result = workerPool.solveParallel(
+                initialBoard = state.board,
+                workerCount = workers,
+                modeLabel = "Full Solution",
+                maxStates = 750_000,
+            )
             if (result !is SolveResult.Solved && state.undoStack.isNotEmpty()) {
                 solveFromScratch = true
-                result = workerPool.solveParallel(state.level.toInitialBoard(), workers, "Initial Solution")
+                result = workerPool.solveParallel(
+                    initialBoard = state.level.toInitialBoard(),
+                    workerCount = workers,
+                    modeLabel = "Initial Solution",
+                    maxStates = 750_000,
+                )
             }
 
             when (result) {
@@ -689,7 +737,6 @@ class SumBreakViewModel(
         val idx = state.solutionStepIndex
         if (idx >= moves.size) return
         val move = moves[idx]
-        soundManager.playStepTick(idx)
         performMerge(move.from, move.to, fromSolutionPlayback = true)
         val nextState = _gameState.value
         val nextMove = nextState.solutionMoves?.getOrNull(nextState.solutionStepIndex)
@@ -722,6 +769,7 @@ class SumBreakViewModel(
                 victory = null,
             )
         }
+        syncLiveActivityAndWidget()
     }
 
     fun toggleSolutionAutoPlay() {
@@ -764,6 +812,7 @@ class SumBreakViewModel(
                 hintMessage = null,
             )
         }
+        syncLiveActivityAndWidget()
     }
 
     fun dismissStatusNotice() {
@@ -781,8 +830,8 @@ class SumBreakViewModel(
             _accountStatusMessage.value = null
             val res = repository.resetUserProgress(currentUserId, currentDisplayName)
             if (res.isSuccess) {
-                WidgetStateStore.clear(appContext)
-                SumBreakWidgetProvider.updateAllWidgets(appContext)
+                WidgetStateStore.clearStatsAndBoard(appContext)
+                SumBreakWidgetUpdater.updateAllWidgets(appContext)
                 LiveActivityManager.cancel(appContext)
                 hasLoadedAnyBoard = false
                 _accountStatusMessage.value = "All campaign stars, scores & streaks have been reset."
@@ -859,6 +908,18 @@ class SumBreakViewModel(
         }
     }
 
+    fun setIconThemeOption(option: AppThemeOption) {
+        viewModelScope.launch {
+            settingsRepository.setIconThemeOption(option)
+        }
+    }
+
+    fun setSyncIconWithTheme(sync: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSyncIconWithTheme(sync, settings.value.themeOption)
+        }
+    }
+
     fun toggleLiveActivity() {
         val next = !settings.value.liveActivityEnabled
         viewModelScope.launch {
@@ -918,8 +979,12 @@ class SumBreakViewModel(
             levelTitle = current.level.title,
             gridLabel = "${current.level.rows}×${current.level.cols}",
             remainingTiles = current.board.nonEmptyCount,
+            rows = current.board.rows,
+            cols = current.board.cols,
+            cellsCsv = current.board.cells.joinToString(","),
+            moves = current.moves,
         )
-        SumBreakWidgetProvider.updateAllWidgets(appContext)
+        SumBreakWidgetUpdater.updateAllWidgets(appContext)
 
         if (hasLoadedAnyBoard) {
             LiveActivityManager.updateForGame(
@@ -944,6 +1009,7 @@ class SumBreakViewModel(
         solverJob?.cancel()
         autoPlayJob?.cancel()
         deadEndCheckJob?.cancel()
+        iconSwitchJob?.cancel()
     }
 
     private companion object {

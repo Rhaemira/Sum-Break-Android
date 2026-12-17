@@ -6,9 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import com.example.LaunchContract
-import com.example.MainActivity
 import com.example.R
 
 class SumBreakWidgetProvider : AppWidgetProvider() {
@@ -26,7 +27,7 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_WIDGET) {
-            updateAllWidgets(context)
+            SumBreakWidgetUpdater.updateAllWidgets(context)
         }
     }
 
@@ -49,9 +50,45 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
         ) {
             val snapshot = WidgetStateStore.read(context)
+            val theme = WidgetStateStore.resolveWidgetTheme(context, snapshot)
+            val palette = theme.palette
             val dailyCleared = snapshot.isDailyClearedToday()
 
             val views = RemoteViews(context.packageName, R.layout.widget_sum_break)
+            views.setImageViewBitmap(
+                R.id.widget_bg_image,
+                WidgetThemeRenderer.renderRoundedPanelBitmap(
+                    context = context,
+                    widthDp = 320,
+                    heightDp = 160,
+                    cornerRadiusDp = 24f,
+                    topColor = palette.bgTop,
+                    bottomColor = palette.bgBottom,
+                    borderColor = palette.outline,
+                    borderWidthDp = 1.25f,
+                ),
+            )
+            views.setImageViewBitmap(
+                R.id.widget_status_card_bg,
+                WidgetThemeRenderer.renderRoundedPanelBitmap(
+                    context = context,
+                    widthDp = 296,
+                    heightDp = 72,
+                    cornerRadiusDp = 16f,
+                    topColor = palette.surfaceElevated,
+                    bottomColor = palette.surface,
+                    borderColor = palette.outline.copy(alpha = 0.8f),
+                ),
+            )
+            views.setImageViewBitmap(
+                R.id.widget_app_icon,
+                WidgetThemeRenderer.renderThemedAppIconBitmap(context, theme.iconTheme, sizeDp = 28),
+            )
+            views.setTextColor(R.id.widget_title, palette.textPrimary.toArgb())
+            views.setTextColor(R.id.widget_streak_badge, palette.danger.toArgb())
+            views.setTextColor(R.id.widget_stars_badge, palette.secondary.toArgb())
+            views.setInt(R.id.widget_btn_refresh, "setColorFilter", palette.textSecondary.toArgb())
+
             views.setTextViewText(
                 R.id.widget_streak_badge,
                 context.getString(R.string.widget_streak_format, snapshot.dailyStreak),
@@ -61,7 +98,36 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
                 context.getString(R.string.widget_stars_format, snapshot.totalStars, snapshot.maxStars),
             )
 
+            // Action pills colored by theme palette
+            views.setImageViewBitmap(
+                R.id.widget_btn_daily_bg,
+                WidgetThemeRenderer.renderPillBitmap(
+                    context = context,
+                    widthDp = 148,
+                    heightDp = 48,
+                    cornerRadiusDp = 14f,
+                    fillColor = if (dailyCleared) palette.success else palette.accent,
+                ),
+            )
+            views.setTextColor(R.id.widget_btn_daily_label, palette.onAccent.toArgb())
+
+            views.setImageViewBitmap(
+                R.id.widget_btn_secondary_bg,
+                WidgetThemeRenderer.renderPillBitmap(
+                    context = context,
+                    widthDp = 148,
+                    heightDp = 48,
+                    cornerRadiusDp = 14f,
+                    fillColor = palette.surfaceElevated,
+                    borderColor = palette.outline,
+                ),
+            )
+            views.setTextColor(R.id.widget_btn_secondary_label, palette.textPrimary.toArgb())
+
+            val parsedCells = snapshot.parsedBoardCells()
             if (snapshot.activeBoardInProgress && snapshot.activeLevelTitle.isNotBlank()) {
+                views.setTextColor(R.id.widget_status_title, palette.accent.toArgb())
+                views.setTextColor(R.id.widget_status_subtitle, palette.textSecondary.toArgb())
                 views.setTextViewText(
                     R.id.widget_status_title,
                     context.getString(
@@ -75,18 +141,40 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
                     context.getString(R.string.widget_active_board_subtitle, snapshot.activeRemainingTiles),
                 )
                 views.setTextViewText(
-                    R.id.widget_btn_secondary,
+                    R.id.widget_btn_secondary_label,
                     context.getString(R.string.widget_action_resume),
                 )
+                if (parsedCells != null) {
+                    views.setViewVisibility(R.id.widget_mini_board, View.VISIBLE)
+                    views.setImageViewBitmap(
+                        R.id.widget_mini_board,
+                        WidgetThemeRenderer.renderMiniBoardBitmap(
+                            context = context,
+                            rows = snapshot.activeBoardRows,
+                            cols = snapshot.activeBoardCols,
+                            cells = parsedCells,
+                            palette = palette,
+                            sizeDp = 54,
+                        ),
+                    )
+                } else {
+                    views.setViewVisibility(R.id.widget_mini_board, View.GONE)
+                }
                 views.setOnClickPendingIntent(
                     R.id.widget_status_card,
-                    launchPendingIntent(context, 201, LaunchContract.DEST_RESUME),
+                    SumBreakWidgetUpdater.launchPendingIntent(context, 201, LaunchContract.DEST_RESUME),
                 )
                 views.setOnClickPendingIntent(
                     R.id.widget_btn_secondary,
-                    launchPendingIntent(context, 202, LaunchContract.DEST_RESUME),
+                    SumBreakWidgetUpdater.launchPendingIntent(context, 202, LaunchContract.DEST_RESUME),
                 )
             } else {
+                views.setViewVisibility(R.id.widget_mini_board, View.GONE)
+                views.setTextColor(
+                    R.id.widget_status_title,
+                    (if (dailyCleared) palette.success else palette.accent).toArgb(),
+                )
+                views.setTextColor(R.id.widget_status_subtitle, palette.textSecondary.toArgb())
                 views.setTextViewText(
                     R.id.widget_status_title,
                     context.getString(R.string.widget_daily_title),
@@ -104,21 +192,21 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
                     },
                 )
                 views.setTextViewText(
-                    R.id.widget_btn_secondary,
+                    R.id.widget_btn_secondary_label,
                     context.getString(R.string.widget_action_endless),
                 )
                 views.setOnClickPendingIntent(
                     R.id.widget_status_card,
-                    launchPendingIntent(context, 203, LaunchContract.DEST_DAILY),
+                    SumBreakWidgetUpdater.launchPendingIntent(context, 203, LaunchContract.DEST_DAILY),
                 )
                 views.setOnClickPendingIntent(
                     R.id.widget_btn_secondary,
-                    launchPendingIntent(context, 204, LaunchContract.DEST_ENDLESS),
+                    SumBreakWidgetUpdater.launchPendingIntent(context, 204, LaunchContract.DEST_ENDLESS),
                 )
             }
 
             views.setTextViewText(
-                R.id.widget_btn_daily,
+                R.id.widget_btn_daily_label,
                 if (dailyCleared) {
                     context.getString(R.string.widget_action_daily_done)
                 } else {
@@ -127,15 +215,15 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(
                 R.id.widget_btn_daily,
-                launchPendingIntent(context, 205, LaunchContract.DEST_DAILY),
+                SumBreakWidgetUpdater.launchPendingIntent(context, 205, LaunchContract.DEST_DAILY),
             )
             views.setOnClickPendingIntent(
                 R.id.widget_title,
-                launchPendingIntent(context, 206, LaunchContract.DEST_HOME),
+                SumBreakWidgetUpdater.launchPendingIntent(context, 206, LaunchContract.DEST_HOME),
             )
             views.setOnClickPendingIntent(
                 R.id.widget_app_icon,
-                launchPendingIntent(context, 207, LaunchContract.DEST_HOME),
+                SumBreakWidgetUpdater.launchPendingIntent(context, 207, LaunchContract.DEST_HOME),
             )
 
             val refreshIntent = Intent(context, SumBreakWidgetProvider::class.java).apply {
@@ -150,23 +238,6 @@ class SumBreakWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_btn_refresh, refreshPendingIntent)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
-
-        private fun launchPendingIntent(
-            context: Context,
-            requestCode: Int,
-            destination: String,
-        ): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION, destination)
-            }
-            return PendingIntent.getActivity(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
         }
     }
 }

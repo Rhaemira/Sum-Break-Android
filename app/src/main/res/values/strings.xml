@@ -49,4 +49,16 @@
     <string name="widget_action_endless">Endless</string>
     <string name="widget_action_resume">Resume</string>
     <string name="widget_refresh_cd">Refresh widget</string>
+    <string name="widget_mini_board_cd">Live mini board preview</string>
+    <string name="widget_hub_name">Sum Break Hub</string>
+    <string name="widget_daily_pulse_name">Daily Streak Pulse</string>
+    <string name="widget_daily_pulse_description">Compact Daily Challenge streak counter, campaign star meter, and one-tap daily launch synced to your theme.</string>
+    <string name="widget_daily_pulse_subtitle">Daily Streak</string>
+    <string name="widget_quick_play_name">Quick Arcade Deck</string>
+    <string name="widget_quick_play_description">Total score, campaign mastery bar, and instant 4×4, 5×5 Wild, and 6×6 Master puzzle launchers synced to your theme.</string>
+    <string name="widget_campaign_mastery">Campaign Mastery</string>
+    <string name="widget_mastery_worlds_format">%1$d/%2$d Worlds Cleared</string>
+    <string name="widget_preset_4x4">4×4\nTactical</string>
+    <string name="widget_preset_5x5">5×5\nWild ×2</string>
+    <string name="widget_preset_6x6">6×6\nMaster</string>
 </resources>

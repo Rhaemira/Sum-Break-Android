@@ -32,17 +32,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.MergeType
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -96,6 +97,7 @@ import com.example.live.LiveActivityManager
 import com.example.ui.theme.AppThemeOption
 import com.example.ui.theme.LocalSumBreakPalette
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.contrastOn
 import com.example.ui.theme.paletteForTheme
 import com.example.viewmodel.UiState
 import kotlin.math.roundToInt
@@ -208,7 +210,7 @@ fun StatsScreen(
                 modifier = Modifier.weight(1f),
             )
             StatTileCard(
-                icon = Icons.Rounded.MergeType,
+                icon = Icons.AutoMirrored.Rounded.MergeType,
                 label = "Total Merges",
                 value = (stats?.totalMerges ?: 0L).toString(),
                 tint = palette.accent,
@@ -334,6 +336,8 @@ fun SettingsScreen(
     onDismissAccountStatus: () -> Unit,
     onSelectTheme: (AppThemeOption) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectIconTheme: (AppThemeOption) -> Unit,
+    onSetSyncIconWithTheme: (Boolean) -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleValidTargets: () -> Unit,
@@ -565,6 +569,104 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                // App Icon & Widget Style Picker
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Apps, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text("App Icon & Widget Badge", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(
+                                text = if (settings.syncIconWithTheme) "Synced automatically to Color Theme" else "Custom launcher & widget icon: ${settings.iconThemeOption.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settings.syncIconWithTheme,
+                        onCheckedChange = { onSetSyncIconWithTheme(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.onAccent,
+                            checkedTrackColor = palette.accent,
+                            uncheckedThumbColor = palette.textSecondary,
+                            uncheckedTrackColor = palette.surfaceSubtle,
+                        ),
+                        modifier = Modifier.testTag("sync_icon_theme_switch"),
+                    )
+                }
+
+                AppThemeOption.entries.chunked(4).forEach { rowIcons ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowIcons.forEach { iconOpt ->
+                            val selected = settings.iconThemeOption == iconOpt
+                            val iconPalette = remember(iconOpt) {
+                                paletteForTheme(iconOpt, darkTheme = true)
+                            }
+                            Surface(
+                                onClick = { onSelectIconTheme(iconOpt) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceSubtle,
+                                border = BorderStroke(
+                                    if (selected) 1.75.dp else 1.dp,
+                                    if (selected) palette.accent else palette.outline.copy(alpha = 0.65f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("icon_option_${iconOpt.id}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(Brush.linearGradient(listOf(iconPalette.bgTop, iconPalette.accentSoft)))
+                                            .border(1.dp, iconPalette.accent.copy(alpha = 0.7f), RoundedCornerShape(9.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(iconPalette.accent),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(iconPalette.secondary),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = iconOpt.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) palette.accent else palette.textSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -701,7 +803,7 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    text = "Explicit parallel coroutine workers competing on the shared search queue for hints and full solutions.",
+                    text = "Explicit parallel coroutine workers running 100% locally on-device (no internet required) to find hints and complete solutions.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary,
                 )
@@ -750,7 +852,7 @@ fun SettingsScreen(
             border = BorderStroke(1.dp, palette.outline),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = palette.accent)
+            Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = palette.accent)
             Spacer(modifier = Modifier.width(8.dp))
             Text(stringResource(id = R.string.action_how_to_play), color = palette.textPrimary)
         }
@@ -855,7 +957,10 @@ fun SettingsScreen(
                         showResetConfirm = false
                         onResetAllProgress()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.secondary, contentColor = Color(0xFF1F1300)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.secondary,
+                        contentColor = contrastOn(palette.secondary),
+                    ),
                 ) {
                     Text("Reset Everything")
                 }
@@ -884,7 +989,10 @@ fun SettingsScreen(
                         showDeleteConfirm = false
                         onDeleteAccountAndData()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.danger,
+                        contentColor = contrastOn(palette.danger),
+                    ),
                 ) {
                     Text("Delete Permanently")
                 }
@@ -940,7 +1048,7 @@ private fun SettingsToggleRow(
                 checked = checked,
                 onCheckedChange = { onToggle() },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = palette.onAccent,
                     checkedTrackColor = palette.accent,
                     uncheckedThumbColor = palette.textSecondary,
                     uncheckedTrackColor = palette.surfaceSubtle,

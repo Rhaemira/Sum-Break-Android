@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 2x2 Sum Break rounded tile grid silhouette + fusion core for Android 13+ monochrome themed icons -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,26 L47,26 A5,5 0 0,1 52,31 L52,47 A5,5 0 0,1 47,52 L31,52 A5,5 0 0,1 26,47 L26,31 A5,5 0 0,1 31,26 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.82"
+        android:pathData="M61,26 L77,26 A5,5 0 0,1 82,31 L82,47 A5,5 0 0,1 77,52 L61,52 A5,5 0 0,1 56,47 L56,31 A5,5 0 0,1 61,26 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.82"
+        android:pathData="M31,56 L47,56 A5,5 0 0,1 52,61 L52,77 A5,5 0 0,1 47,82 L31,82 A5,5 0 0,1 26,77 L26,61 A5,5 0 0,1 31,56 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61,56 L77,56 A5,5 0 0,1 82,61 L82,77 A5,5 0 0,1 77,82 L61,82 A5,5 0 0,1 56,77 L56,61 A5,5 0 0,1 61,56 Z" />
+    <path
+        android:fillColor="#000000"
+        android:fillAlpha="0.35"
+        android:pathData="M54,44 L57.5,50.5 L64,54 L57.5,57.5 L54,64 L50.5,57.5 L44,54 L50.5,50.5 Z" />
+</vector>

@@ -282,6 +282,84 @@ class BoardState(
             if (minCount % 2 != 0) return true
             val ratio = sum / commonOddBase.toLong()
             if (ratio <= 0L || (ratio and (ratio - 1L)) != 0L) return true
+            if (hasOddMinValueComponent(minVal)) return true
+        }
+        return false
+    }
+
+    /**
+     * When no wildcards remain, minimum-value tiles can never move or be produced
+     * by other merges; they can only pair off within their own connected component
+     * of equal min-value tiles. Therefore any odd-sized minVal component is unsolvable.
+     */
+    private fun hasOddMinValueComponent(minVal: Int): Boolean {
+        val n = cells.size
+        if (n <= 64) {
+            var remainingMinMask = 0L
+            for (i in 0 until n) {
+                if (cells[i] == minVal) {
+                    remainingMinMask = remainingMinMask or (1L shl i)
+                }
+            }
+            if (remainingMinMask == 0L) return false
+            var leftEdgeMask = 0L
+            var rightEdgeMask = 0L
+            for (r in 0 until rows) {
+                leftEdgeMask = leftEdgeMask or (1L shl (r * cols))
+                rightEdgeMask = rightEdgeMask or (1L shl (r * cols + cols - 1))
+            }
+            val notLeftEdge = leftEdgeMask.inv()
+            val notRightEdge = rightEdgeMask.inv()
+
+            while (remainingMinMask != 0L) {
+                var component = java.lang.Long.lowestOneBit(remainingMinMask)
+                while (true) {
+                    val up = component ushr cols
+                    val down = component shl cols
+                    val left = (component and notLeftEdge) ushr 1
+                    val right = (component and notRightEdge) shl 1
+                    val next = (component or up or down or left or right) and remainingMinMask
+                    if (next == component) break
+                    component = next
+                }
+                if ((java.lang.Long.bitCount(component) and 1) != 0) {
+                    return true
+                }
+                remainingMinMask = remainingMinMask and component.inv()
+            }
+            return false
+        }
+
+        val visited = BooleanArray(n)
+        val queue = IntArray(n)
+        for (start in 0 until n) {
+            if (cells[start] != minVal || visited[start]) continue
+            var head = 0
+            var tail = 0
+            visited[start] = true
+            queue[tail++] = start
+            while (head < tail) {
+                val cur = queue[head++]
+                val r = cur / cols
+                val c = cur % cols
+                if (r > 0) {
+                    val u = (r - 1) * cols + c
+                    if (!visited[u] && cells[u] == minVal) { visited[u] = true; queue[tail++] = u }
+                }
+                if (r + 1 < rows) {
+                    val d = (r + 1) * cols + c
+                    if (!visited[d] && cells[d] == minVal) { visited[d] = true; queue[tail++] = d }
+                }
+                if (c > 0) {
+                    val l = r * cols + (c - 1)
+                    if (!visited[l] && cells[l] == minVal) { visited[l] = true; queue[tail++] = l }
+                }
+                if (c + 1 < cols) {
+                    val ri = r * cols + (c + 1)
+                    if (!visited[ri] && cells[ri] == minVal) { visited[ri] = true; queue[tail++] = ri }
+                }
+            }
+            if ((tail and 1) != 0) return true
         }
         return false
     }

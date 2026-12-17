@@ -72,6 +72,7 @@ import com.example.auth.signOutUser
 import com.example.data.PlayerSettings
 import com.example.data.SettingsRepository
 import com.example.data.SumBreakRepository
+import com.example.engine.Difficulty
 import com.example.engine.ReplicatedWorkerPool
 import com.example.ui.screens.EndlessScreen
 import com.example.ui.screens.GameScreen
@@ -109,13 +110,31 @@ private val TOP_TABS = listOf(
     TopTab(ROUTE_SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
 )
 
+data class LaunchRequest(
+    val destination: String,
+    val presetGridSize: Int = 5,
+    val presetDifficulty: Difficulty = Difficulty.CHALLENGING,
+    val presetWildcard: Boolean = true,
+) {
+    companion object {
+        fun fromIntent(intent: Intent?): LaunchRequest? {
+            val dest = intent?.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION) ?: return null
+            val size = intent.getIntExtra(LaunchContract.EXTRA_PRESET_GRID_SIZE, 5).coerceIn(3, 6)
+            val diffName = intent.getStringExtra(LaunchContract.EXTRA_PRESET_DIFFICULTY)
+            val diff = Difficulty.entries.firstOrNull { it.name == diffName } ?: Difficulty.CHALLENGING
+            val wild = intent.getBooleanExtra(LaunchContract.EXTRA_PRESET_WILDCARD, true)
+            return LaunchRequest(dest, size, diff, wild)
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
-    private var pendingLaunchDestination by mutableStateOf<String?>(null)
+    private var pendingLaunchRequest by mutableStateOf<LaunchRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingLaunchDestination = intent?.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION)
+        pendingLaunchRequest = LaunchRequest.fromIntent(intent)
         val settingsRepo = SettingsRepository(applicationContext)
         setContent {
             val liveSettings by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
@@ -126,8 +145,8 @@ class MainActivity : ComponentActivity() {
                 themeMode = liveSettings.themeMode,
             ) {
                 AppNavigation(
-                    pendingLaunchDestination = pendingLaunchDestination,
-                    onConsumeLaunchDestination = { pendingLaunchDestination = null },
+                    pendingLaunchRequest = pendingLaunchRequest,
+                    onConsumeLaunchRequest = { pendingLaunchRequest = null },
                 )
             }
         }
@@ -136,14 +155,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingLaunchDestination = intent.getStringExtra(LaunchContract.EXTRA_LAUNCH_DESTINATION)
+        pendingLaunchRequest = LaunchRequest.fromIntent(intent)
     }
 }
 
 @Composable
 fun AppNavigation(
-    pendingLaunchDestination: String? = null,
-    onConsumeLaunchDestination: () -> Unit = {},
+    pendingLaunchRequest: LaunchRequest? = null,
+    onConsumeLaunchRequest: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSumBreakPalette.current
@@ -201,8 +220,8 @@ fun AppNavigation(
                 currentUserId = user.uid,
                 displayName = user.displayName,
                 userEmail = user.email,
-                pendingLaunchDestination = pendingLaunchDestination,
-                onConsumeLaunchDestination = onConsumeLaunchDestination,
+                pendingLaunchRequest = pendingLaunchRequest,
+                onConsumeLaunchRequest = onConsumeLaunchRequest,
             )
         }
     }
@@ -213,14 +232,18 @@ private fun AuthenticatedAppShell(
     currentUserId: String,
     displayName: String?,
     userEmail: String?,
-    pendingLaunchDestination: String?,
-    onConsumeLaunchDestination: () -> Unit,
+    pendingLaunchRequest: LaunchRequest?,
+    onConsumeLaunchRequest: () -> Unit,
 ) {
     val context = LocalContext.current
     val palette = LocalSumBreakPalette.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val soundManager = remember { SoundEffectsManager() }
+
+    DisposableEffect(soundManager) {
+        onDispose { soundManager.release() }
+    }
 
     val viewModel: SumBreakViewModel = viewModel(
         key = currentUserId,
@@ -256,9 +279,9 @@ private fun AuthenticatedAppShell(
     val currentRoute = navBackStackEntry?.destination?.route
     val showTopChrome = currentRoute in TOP_TABS.map { it.route }
 
-    LaunchedEffect(pendingLaunchDestination) {
-        val dest = pendingLaunchDestination ?: return@LaunchedEffect
-        when (dest) {
+    LaunchedEffect(pendingLaunchRequest) {
+        val req = pendingLaunchRequest ?: return@LaunchedEffect
+        when (req.destination) {
             LaunchContract.DEST_DAILY -> {
                 viewModel.startDailyChallenge()
                 navController.navigate(ROUTE_GAME) { launchSingleTop = true }
@@ -280,6 +303,22 @@ private fun AuthenticatedAppShell(
                     restoreState = true
                 }
             }
+            LaunchContract.DEST_ENDLESS_PRESET -> {
+                viewModel.startEndlessPuzzle(
+                    rows = req.presetGridSize,
+                    cols = req.presetGridSize,
+                    difficulty = req.presetDifficulty,
+                    allowWildcard = req.presetWildcard,
+                )
+                navController.navigate(ROUTE_GAME) { launchSingleTop = true }
+            }
+            LaunchContract.DEST_STATS -> {
+                navController.navigate(ROUTE_STATS) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
             LaunchContract.DEST_HOME -> {
                 navController.navigate(ROUTE_HOME) {
                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -288,7 +327,7 @@ private fun AuthenticatedAppShell(
                 }
             }
         }
-        onConsumeLaunchDestination()
+        onConsumeLaunchRequest()
     }
 
     BoxWithConstraints(
@@ -469,6 +508,8 @@ private fun AuthenticatedAppShell(
                                     onDismissAccountStatus = viewModel::dismissAccountStatusMessage,
                                     onSelectTheme = viewModel::setThemeOption,
                                     onSelectThemeMode = viewModel::setThemeMode,
+                                    onSelectIconTheme = viewModel::setIconThemeOption,
+                                    onSetSyncIconWithTheme = viewModel::setSyncIconWithTheme,
                                     onToggleSound = viewModel::toggleSound,
                                     onToggleHaptics = viewModel::toggleHaptics,
                                     onToggleValidTargets = viewModel::toggleValidTargets,

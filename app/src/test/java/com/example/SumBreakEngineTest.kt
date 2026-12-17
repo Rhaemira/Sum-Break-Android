@@ -122,4 +122,23 @@ class SumBreakEngineTest {
             com.example.live.LiveActivityProgressCalculator.formatStatusChip(7, false, false, false),
         )
     }
+
+    @Test
+    fun spatialMinValueParityDetectsOddIsolatedGroupAsDeadEnd() {
+        // Two '1' tiles on opposite ends blocked by '2's: total count of '1's is even (2),
+        // yet each spatial connected component of '1's has size 1 (odd) and there is no wildcard!
+        val deadBoard = BoardState(
+            rows = 3,
+            cols = 3,
+            cells = intArrayOf(
+                1, 2, 1,
+                0, 4, 0,
+                0, 0, 0,
+            ),
+        )
+        assertTrue(
+            "Board with odd spatial component of minimum positive tile should be pruned as dead end",
+            deadBoard.hasParityOrMinimumDeadEnd(),
+        )
+    }
 }

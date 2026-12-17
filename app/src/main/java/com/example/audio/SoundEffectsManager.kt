@@ -504,4 +504,13 @@ class SoundEffectsManager {
             }
         }
     }
+
+    fun release() {
+        isEnabled = false
+        voices.clear()
+        lastActivityMs = 0L
+        synchronized(engineLock) {
+            workerThread?.interrupt()
+        }
+    }
 }

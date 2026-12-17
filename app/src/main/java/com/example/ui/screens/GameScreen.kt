@@ -36,13 +36,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
@@ -96,7 +96,9 @@ import com.example.live.LiveActivityManager
 import com.example.ui.components.SumBreakBoard
 import com.example.ui.components.WorkerInspectorSheet
 import com.example.ui.theme.LocalSumBreakPalette
+import com.example.ui.theme.contrastOn
 import com.example.viewmodel.GameUiState
+import java.util.Locale
 
 @Composable
 fun GameScreen(
@@ -264,7 +266,7 @@ fun GameScreen(
                     modifier = Modifier.testTag("game_help_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.HelpOutline,
+                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                         contentDescription = stringResource(id = R.string.action_how_to_play),
                         tint = palette.textSecondary,
                     )
@@ -387,7 +389,7 @@ fun GameScreen(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = palette.secondary,
-                                    contentColor = Color(0xFF1E1300),
+                                    contentColor = contrastOn(palette.secondary),
                                 ),
                                 modifier = Modifier
                                     .height(40.dp)
@@ -427,7 +429,7 @@ fun GameScreen(
                             onClick = onRewindSolvable,
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = palette.danger,
-                                contentColor = Color.White,
+                                contentColor = contrastOn(palette.danger),
                             ),
                             modifier = Modifier.height(40.dp),
                         ) {
@@ -506,14 +508,12 @@ fun GameScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.violet,
                             )
-                            IconButton(
-                                onClick = onExitSolutionMode,
-                                modifier = Modifier.size(36.dp),
-                            ) {
+                            IconButton(onClick = onExitSolutionMode) {
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Close solution",
                                     tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -746,7 +746,7 @@ fun GameScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.danger,
-                                    contentColor = Color.White,
+                                    contentColor = contrastOn(palette.danger),
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1064,5 +1064,5 @@ private fun ActionDockButton(
 private fun formatDuration(seconds: Int): String {
     val m = seconds / 60
     val s = seconds % 60
-    return "%d:%02d".format(m, s)
+    return "%d:%02d".format(Locale.US, m, s)
 }

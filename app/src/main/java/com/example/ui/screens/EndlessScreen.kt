@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.Difficulty
 import com.example.ui.theme.LocalSumBreakPalette
+import com.example.ui.theme.contrastOn
 
 @Composable
 fun EndlessScreen(
@@ -219,7 +220,7 @@ fun EndlessScreen(
                     checked = allowWildcard,
                     onCheckedChange = { allowWildcard = it },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = contrastOn(palette.violet),
                         checkedTrackColor = palette.violet,
                         uncheckedThumbColor = palette.textSecondary,
                         uncheckedTrackColor = palette.surfaceSubtle,

@@ -24,9 +24,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,9 +60,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -70,6 +73,7 @@ import com.example.engine.CellPos
 import com.example.engine.Move
 import com.example.ui.theme.LocalSumBreakPalette
 import com.example.ui.theme.SpaceGroteskFamily
+import com.example.ui.theme.contrastOn
 import com.example.ui.theme.tilePaletteFor
 import com.example.viewmodel.MergeFeedbackEvent
 import kotlinx.coroutines.NonCancellable
@@ -239,9 +243,10 @@ fun SumBreakBoard(
             y = (pos.row + 0.5f) * cellHeightPx,
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
                 .pointerInput(board) {
                     detectTapGestures { tapOffset ->
                         val cell = cellAtOffset(tapOffset) ?: return@detectTapGestures
@@ -319,7 +324,7 @@ fun SumBreakBoard(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .offset(x = leftDp, y = topDp)
+                            .absoluteOffset(x = leftDp, y = topDp)
                             .size(width = wDp, height = hDp)
                             .clip(RoundedCornerShape(15.dp))
                             .background(
@@ -395,7 +400,7 @@ fun SumBreakBoard(
                                         else -> 1f
                                     }
                                 )
-                                .offset {
+                                .absoluteOffset {
                                     val dx = if (isDraggingThis) dragOffset.x else 0f
                                     val dy = if (isDraggingThis) dragOffset.y else 0f
                                     IntOffset((baseX + dx).roundToInt(), (baseY + dy).roundToInt())
@@ -541,17 +546,18 @@ fun SumBreakBoard(
             }
             if (previewMoveTarget != null) {
                 val (tgt, result, pillColor) = previewMoveTarget
+                val pillContentColor = contrastOn(pillColor)
                 val previewPos = cellCenter(tgt)
                 val floatY = if (dragHoveredTarget == null) hintFloatOffset else 0f
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = pillColor,
-                    contentColor = Color(0xFF0A0E17),
+                    contentColor = pillContentColor,
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .zIndex(30f)
                         .onSizeChanged { previewPillWidthPx = it.width }
-                        .offset {
+                        .absoluteOffset {
                             IntOffset(
                                 (previewPos.x - previewPillWidthPx / 2f).roundToInt(),
                                 (previewPos.y - cellHeightPx * 0.56f + floatY).roundToInt().coerceAtLeast(2),
@@ -562,7 +568,7 @@ fun SumBreakBoard(
                         text = "→ $result",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0A0E17),
+                        color = pillContentColor,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -581,7 +587,7 @@ fun SumBreakBoard(
                     modifier = Modifier
                         .zIndex(31f)
                         .onSizeChanged { popupPillWidthPx = it.width }
-                        .offset {
+                        .absoluteOffset {
                             IntOffset(
                                 (center.x - popupPillWidthPx / 2f).roundToInt(),
                                 (center.y - 26f - p * 74f).roundToInt(),
@@ -602,6 +608,7 @@ fun SumBreakBoard(
                     )
                 }
             }
+        }
         }
     }
 }

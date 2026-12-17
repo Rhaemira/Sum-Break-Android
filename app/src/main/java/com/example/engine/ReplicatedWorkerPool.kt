@@ -144,7 +144,7 @@ class ReplicatedWorkerPool(
         initialBoard: BoardState,
         workerCount: Int = SolverTelemetry.defaultWorkerCount(),
         modeLabel: String = "Parallel Solver",
-        maxStates: Int = 120_000,
+        maxStates: Int = 550_000,
     ): SolveResult = coroutineScope {
         val clampedWorkers = workerCount.coerceIn(1, 8)
         val startTimeNs = System.nanoTime()
@@ -357,7 +357,7 @@ class ReplicatedWorkerPool(
         history: List<BoardState>,
         workerCount: Int = SolverTelemetry.defaultWorkerCount(),
     ): HintEvaluation {
-        return when (val currentResult = solveParallel(currentBoard, workerCount, "Hint Search")) {
+        return when (val currentResult = solveParallel(currentBoard, workerCount, "Hint Search", maxStates = 450_000)) {
             is SolveResult.Solved -> {
                 val firstMove = currentResult.moves.firstOrNull()
                 if (firstMove != null) {
@@ -372,12 +372,14 @@ class ReplicatedWorkerPool(
             }
             else -> {
                 var latestTelemetry = currentResult.telemetry
-                for (stepsBack in 1..history.size) {
+                val maxRewindChecks = minOf(history.size, 8)
+                for (stepsBack in 1..maxRewindChecks) {
                     val prevBoard = history[history.size - stepsBack]
                     val prevResult = solveParallel(
                         prevBoard,
                         workerCount,
                         "Rewind Check (-$stepsBack)",
+                        maxStates = 200_000,
                     )
                     latestTelemetry = prevResult.telemetry
                     if (prevResult is SolveResult.Solved) {
@@ -401,18 +403,23 @@ class ReplicatedWorkerPool(
     private fun orderedMoves(board: BoardState): List<Move> {
         val raw = board.validMoves()
         if (raw.size <= 1) return raw
+        var minPositive = Int.MAX_VALUE
+        for (v in board.cells) {
+            if (v > 0 && v < minPositive) minPositive = v
+        }
         return raw.sortedByDescending { move ->
             val fromVal = board.get(move.from)
             val toVal = board.get(move.to)
             val fromNeighbors = countOccupiedNeighbors(board, move.from, excluding = move.to)
             val toNeighbors = countOccupiedNeighbors(board, move.to, excluding = move.from)
-            val leafBonus = if (fromNeighbors == 0) 280 else 0
-            val avoidBreakingBridgePenalty = if (fromNeighbors >= 2) -60 else 0
-            val smallValueScore = if (move.wasWildcard) -120 else (1200 - minOf(fromVal, toVal) * 25)
-            val degreeBonus = toNeighbors * 55
+            val leafBonus = if (fromNeighbors == 0) 360 else 0
+            val minTierBonus = if (!move.wasWildcard && fromVal == minPositive) 220 else 0
+            val avoidBreakingBridgePenalty = if (fromNeighbors >= 2) -90 else 0
+            val smallValueScore = if (move.wasWildcard) -160 else (1400 - minOf(fromVal, toVal) * 28)
+            val degreeBonus = toNeighbors * 60
             val centerBonus = (10 - (abs(move.to.row * 2 - (board.rows - 1)) +
                 abs(move.to.col * 2 - (board.cols - 1)))) * 6
-            leafBonus + avoidBreakingBridgePenalty + smallValueScore + degreeBonus + centerBonus
+            leafBonus + minTierBonus + avoidBreakingBridgePenalty + smallValueScore + degreeBonus + centerBonus
         }
     }
 

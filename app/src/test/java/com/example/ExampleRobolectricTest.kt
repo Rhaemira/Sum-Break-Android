@@ -95,4 +95,58 @@ class ExampleRobolectricTest {
       assertFalse("${option.id} dark palette should set isLight=false", dark.isLight)
     }
   }
+
+  @Test
+  fun `widget theme sync preserves appearance on reset and updates all three widgets`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    WidgetStateStore.updateAppearance(
+      context = context,
+      themeOption = com.example.ui.theme.AppThemeOption.AMETHYST,
+      themeMode = com.example.ui.theme.ThemeMode.DARK,
+      iconThemeOption = com.example.ui.theme.AppThemeOption.CRIMSON,
+    )
+    WidgetStateStore.updateStats(
+      context = context,
+      dailyClearedDateKey = "2026-12-17",
+      dailyStreak = 7,
+      totalStars = 40,
+      levelsCompleted = 14,
+      totalScore = 15000L,
+    )
+    WidgetStateStore.updateActiveBoard(
+      context = context,
+      inProgress = true,
+      levelTitle = "Entangled 25",
+      gridLabel = "5×5",
+      remainingTiles = 12,
+      rows = 2,
+      cols = 2,
+      cellsCsv = "3,3,6,0",
+      moves = 5,
+    )
+
+    val snapshot = WidgetStateStore.read(context)
+    val resolved = WidgetStateStore.resolveWidgetTheme(context, snapshot)
+    assertEquals(com.example.ui.theme.AppThemeOption.AMETHYST, resolved.palette.option)
+    assertEquals(com.example.ui.theme.AppThemeOption.CRIMSON, resolved.iconTheme)
+    assertTrue(resolved.isDark)
+    assertEquals(4, snapshot.parsedBoardCells()?.size)
+
+    com.example.widget.SumBreakWidgetUpdater.updateAllWidgets(context)
+
+    WidgetStateStore.clearStatsAndBoard(context)
+    val afterReset = WidgetStateStore.read(context)
+    assertEquals(0, afterReset.totalStars)
+    assertFalse(afterReset.activeBoardInProgress)
+    assertEquals(com.example.ui.theme.AppThemeOption.AMETHYST.id, afterReset.themeOptionId)
+    assertEquals(com.example.ui.theme.AppThemeOption.CRIMSON.id, afterReset.iconThemeOptionId)
+  }
+
+  @Test
+  fun `app icon manager maps every theme option to a unique launcher alias`() {
+    val aliases = com.example.ui.theme.AppThemeOption.entries.map {
+      com.example.ui.theme.AppIconManager.aliasNameFor(it)
+    }
+    assertEquals(com.example.ui.theme.AppThemeOption.entries.size, aliases.toSet().size)
+  }
 }
